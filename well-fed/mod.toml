@@ -1,0 +1,6 @@
+name = "Well Fed"
+version = "1.1.1"
+author = "ShaneMain"
+description = "Food and drink buffs (health, stamina, Focus) always on, and no hunger."
+library = "libwellfed.so"
+enabled = false

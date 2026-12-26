@@ -1,0 +1,6 @@
+name = "No Raid Cops"
+version = "1.1.0"
+author = "ShaneMain"
+description = "No police during gang hideout raids: inside a hideout your wanted level stays at 0."
+library = "libno_raid_cops.so"
+enabled = false

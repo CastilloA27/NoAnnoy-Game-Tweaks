@@ -1,0 +1,19 @@
+[package]
+name = "no_raid_cops"
+version = "1.1.0"
+description = "No police during gang hideout raids: inside a hideout your wanted level stays at 0."
+authors = ["ShaneMain"]
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+
+[build-dependencies]
+cc = "1"
+
+[profile.release]
+strip = true

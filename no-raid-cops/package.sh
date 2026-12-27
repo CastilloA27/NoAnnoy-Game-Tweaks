@@ -8,8 +8,8 @@ cargo build --release --locked
 cargo test --release --locked
 lib=target/release/libno_raid_cops.so
 [ "$(nm -D --defined-only $lib | awk '{print $3}')" = pengvin_mod_entry ] || { echo "unexpected exports"; exit 1; }
-glibc=$(objdump -T $lib | grep -o 'Gno_raid_copsC_[0-9.]*' | sort -Vu | tail -1)
-[ "$(printf '%s\nGno_raid_copsC_2.38\n' "$glibc" | sort -V | tail -1)" = Gno_raid_copsC_2.38 ] || { echo "needs $glibc"; exit 1; }
+glibc=$(objdump -T $lib | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+[ "$(printf '%s\nGLIBC_2.38\n' "$glibc" | sort -V | tail -1)" = GLIBC_2.38 ] || { echo "needs $glibc"; exit 1; }
 mkdir -p dist
 out=dist/no-raid-cops-$version-linux-x86_64.tar.gz
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git log -1 --format=%ct)" --mode=a+rX,u+w,go-w \

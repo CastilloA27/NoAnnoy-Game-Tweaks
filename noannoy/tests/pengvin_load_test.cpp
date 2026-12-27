@@ -48,6 +48,7 @@ int main(int argc, char** argv) {
     host.config.get_choice = [](uintptr_t, pengvin_config_id_t) { return uint32_t(1); };
     host.actions.register_action = [](uintptr_t, const pengvin_action_desc_t*) { return pengvin_action_id_t(1); };
     host.actions_ext.is_down = [](uintptr_t, pengvin_action_id_t) { return false; };
+    host.input.is_key_down = [](uint8_t) { return false; };
     host.input.pad_state = [](uint32_t, pengvin_pad_t*) { return false; };
     host.hooks.stage_entry = [](uintptr_t, uintptr_t a, const uint8_t*, size_t, pengvin_hook_callback_fn, pengvin_hook_callback_fn, uintptr_t, const uint64_t*) { return hooks.insert(std::to_string(a)).second; };
     host.hooks.stage_call = [](uintptr_t, uintptr_t a, uintptr_t, pengvin_hook_callback_fn, pengvin_hook_callback_fn, uintptr_t, const uint64_t*, bool) { return hooks.insert(std::to_string(a)).second; };
@@ -58,7 +59,7 @@ int main(int argc, char** argv) {
     host.memory.call_win64 = [](uintptr_t, const uint64_t*, size_t, uint64_t*, uint32_t*) { assert(!"no title calls on unknown code"); return false; };
     assert(entry(&host, &cb) && cb.tick && !cb.overlay);
     for (const char* k : {"style", "full_speed", "radio_stay_on", "food_buffs", "food_keep_focus", "raids_enabled"}) assert(keys.count(k));
-    assert(headings == 7 && keys.size() == 37);
+    assert(headings == 7 && keys.size() == 40);
     for (const char* p : {"Leonida Senses", "Seamless Radio", "Well Fed", "No Raid Cops"}) assert(logs.find(p) != std::string::npos);
     for (int f = 0; f < 90; ++f) cb.tick(cb.user, uint32_t(f), 1.0 / 30, f > 10);
     std::printf("%zu rows, pengvin_load_test: ok\n", keys.size());

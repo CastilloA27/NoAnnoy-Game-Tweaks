@@ -41,6 +41,9 @@ struct World {
     int nextBlip = 1, submits = 0, on = 0, off = 0;
     bool readOnlyTitle = true;
     int writes = 0;
+    uint64_t keepFocus = 0;
+    bool sprinting = false;
+    float tint = 1;
 } w;
 double now = 0;
 
@@ -70,6 +73,9 @@ void focusTarget(int slot, uint32_t id) {
 bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t) {
     uint64_t v = 0;
     switch (id) {
+        case 0xD3F03E97A81BA832ull: assert(n == 2 && a[0] == w.ped); v = w.sprinting; break;
+        case 0xA4D48DB9354B22D2ull: assert(n == 2 && a[0] == 0x0CCBB65B); std::memcpy(&w.tint, &a[1], 4); break;
+        case 0xE1AF7095FB508868ull: { const float f = 50; std::memcpy(&v, &f, 4); break; }
         case 0x6471F11FF69D8A77ull: v = w.ped; break;
         case 0x26A8372BB81C7A4Full: break;
         case 0x93551A734004CA67ull: assert(n == 1); v = w.playing; break;
@@ -169,7 +175,7 @@ void reset() {
     countdown() = 30;
     at<float>(img, 0x6B531E0) = at<float>(img, 0x6B531E4) = 0, at<float>(img, 0x6B531E8) = 1;
 }
-const Host host{call, readMem, writeMem, win64, query, 0, say};
+const Host host{call, readMem, writeMem, win64, query, 0, say, &w.keepFocus};
 float* colour() { return &at<float>(img, 0x6B531E0); }
 Host real() { Host h = host; h.titleBase = addr(img); return h; }
 
@@ -221,6 +227,7 @@ int main() {
         assert(w.glow.size() == 2 && w.glow.count(addr(door)) && w.glow.count(addr(cash)) && w.blips.size() == 1);
         // fight, car, cutscene, Focus: all gone, and back afterwards
         for (int k = 0; k < 5; ++k) {
+            m.set.noTint = false;
             w.combat = k == 0; w.attackers = k == 1; w.driving = k == 2; w.cutscene = k == 3; focusActive(1, k == 4);
             run(m, 1);
             static Mark mk[4];
@@ -271,10 +278,29 @@ int main() {
         m.set.blipMost = 40; run(m, 1); assert(w.blips.size() == 6 && w.nextBlip == made + 9);
         m.set.dots = false; run(m, 1); assert(w.blips.empty());
     }
+    {   // Focus: sprinting keeps it on unless the player ends it; no grey, and the highlights stay
+        reset();
+        Senses m(real());
+        at<uint32_t>(ability[1], 0xD0) = 0x0CCBB65B;
+        object(1, 2, 1);
+        run(m, 1); assert(!w.keepFocus && w.tint == 1);
+        focusActive(1, true);
+        run(m, 1); assert(!w.keepFocus && w.tint == 0 && w.glow.size() == 1);
+        w.sprinting = true; run(m, .1); assert(w.keepFocus);
+        m.focusButton = true; run(m, .1); assert(!w.keepFocus);
+        m.focusButton = false; run(m, .1); assert(w.keepFocus);
+        w.sprinting = false; run(m, 1); assert(!w.keepFocus);
+        m.sprintButton = true; run(m, .1); assert(w.keepFocus);
+        m.set.sprint = false; run(m, .1); assert(!w.keepFocus);
+        m.set.sprint = true; run(m, .1); assert(w.keepFocus);
+        m.set.noTint = false; run(m, 1); assert(w.tint == 1 && w.glow.empty());
+        focusActive(1, false); run(m, 1); assert(!w.keepFocus);
+        at<uint32_t>(ability[1], 0xD0) = 0;
+    }
     {   // every switch off: the game is as it was, in and out of Focus
         reset();
         Senses m(real());
-        m.set.outlines = m.set.markers = m.set.dots = m.set.fullSpeed = m.set.noLimit = m.set.hold = false;
+        m.set.outlines = m.set.markers = m.set.dots = m.set.fullSpeed = m.set.noLimit = m.set.hold = m.set.sprint = m.set.noTint = false;
         object(1, 2, 1);
         run(m, 1);
         focusActive(1, true);

@@ -23,6 +23,9 @@ constexpr uint64_t COUNT_PEDS_IN_COMBAT_WITH = 0x72FB8748ABF848D7ull;     // [3]
 constexpr uint64_t kCombatFilters[2] = {0, 1u << 29};                     // the two the scripts use for "any"
 constexpr uint64_t SPECIAL_ABILITY_ACTIVATE = 0xD4EA5753445EBFF9ull;      // [3] ped, slot
 constexpr uint64_t SPECIAL_ABILITY_DEACTIVATE = 0x10FE878A519C8447ull;    // [4] ped, slot, BOOL
+constexpr uint64_t IS_PED_SPRINTING = 0xD3F03E97A81BA832ull;              // [2] ped -> BOOL
+constexpr uint64_t SET_ANIMPOSTFX_STRENGTH = 0xA4D48DB9354B22D2ull;       // [2] effect, float
+constexpr uint64_t GET_FINAL_RENDERED_CAM_FOV = 0xE1AF7095FB508868ull;    // [0] -> float
 constexpr uint64_t BLIP_ADD_FOR_COORDS = 0x09692FFDAAB262ACull;           // [3] style, Vector3 -> Blip
 constexpr uint64_t BLIP_ADD_MODIFIER = 0x40E921D099D2C9B5ull;             // [2] blip, style
 constexpr uint64_t SET_BLIP_SCALE = 0x84D05DA82C78BBE9ull;                // [2] blip, float
@@ -61,6 +64,7 @@ constexpr uint32_t kNoSlot = 0x1FFFF;
 // Ability object: vtable, then
 constexpr uintptr_t kSpeedOverride = 0x78;     // a time scale above 0 replaces the ability's own
 constexpr uintptr_t kActiveFlags = 0xA9, kCountdown = 0xC4;
+constexpr uintptr_t kEffect = 0xD0;            // the screen effect it plays: grey, with Focus's own glow
 constexpr uintptr_t kAbilityVtable[2] = {0x62F8CA0, 0x62F94E0};  // slot 0: aiming Focus, slot 1: exploring and driving
 
 constexpr uintptr_t kModel = 0x20, kMatrix = 0x40;            // of an entity: its model, its axes (three float[4])
@@ -213,7 +217,7 @@ void Senses::tick(double now, bool ready, bool chord, bool key) {
     me_ = self.pos;
     focus(now, chord, key);
 
-    const bool on = (set.outlines || set.markers || set.dots) && !fight_ && !driving_ && !cutscene_ && now - focusSeen_ > kAfterFocus;
+    const bool on = (set.outlines || set.markers || set.dots) && !fight_ && !driving_ && !cutscene_ && (now - focusSeen_ > kAfterFocus || (set.noTint && !active_[0]));
     if (!on) return clear(true);
     if (now >= nextScan_) {
         nextScan_ = now + kScan;
@@ -230,6 +234,32 @@ void Senses::focus(double now, bool chord, bool key) {
         uint8_t f = 0;
         active_[s] = ability_[s] && h_.read(ability_[s] + kActiveFlags, &f, 1) && (f & 2);
         if (active_[s]) focusSeen_ = now;
+    }
+
+    // Sprinting. The title ends Focus for it; refused unless the player is ending it.
+    const uint64_t ped[2] = {ped_.a, ped_.b};
+    if (active_[1] && (sprintButton || flag(IS_PED_SPRINTING, ped, 2))) sprintAt_ = now;
+    if (h_.keepFocus)
+        __atomic_store_n(h_.keepFocus, uint64_t(set.sprint && active_[1] && now - sprintAt_ < .5 && !chord && !key && !focusButton && !driving_ && !cutscene_), __ATOMIC_RELAXED);
+
+    // The grey. The effect is the title's to start and stop.
+    uint32_t effect = 0;
+    if (active_[1] && (set.noTint || untinted_) && h_.read(ability_[1] + kEffect, &effect, 4) && effect) {
+        const uint64_t a[2] = {effect, bits(set.noTint ? 0.f : 1.f)};
+        h_.call(SET_ANIMPOSTFX_STRENGTH, a, 2, nullptr, 0);
+        untinted_ = set.noTint;
+    }
+    if (!active_[1]) untinted_ = false;
+
+    // For the log: how far Focus zooms.
+    const uint32_t raw = uint32_t(native(GET_FINAL_RENDERED_CAM_FOV));
+    float fov;
+    std::memcpy(&fov, &raw, 4);
+    if (active_[1] && !was) tookAt_ = now;
+    if (!active_[1]) fov_ = fov;
+    else if (now - tookAt_ > 1 && fov_ > 0) {
+        say("Leonida Senses: field of view %.1f before Focus, %.1f in it", double(fov_), double(fov));
+        fov_ = 0;
     }
 
     // Speed. 0 is the title's own value: no override. Anything else but our 1 belongs to someone else.
@@ -264,6 +294,7 @@ void Senses::focus(double now, bool chord, bool key) {
     if (chord && active_[1] && !was) startedByChord_ = true;
     const auto stop = [&] {
         const uint64_t a[4] = {ped_.a, ped_.b, 1, 1};
+        if (h_.keepFocus) __atomic_store_n(h_.keepFocus, uint64_t(0), __ATOMIC_RELAXED);
         if (active_[1]) h_.call(SPECIAL_ABILITY_DEACTIVATE, a, 4, nullptr, 0);
     };
     if (!chord && chordWas_) {

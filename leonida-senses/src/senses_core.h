@@ -16,6 +16,7 @@ struct Host {
     int (*query)(uintptr_t func, const float center[4], float radius, void** out, int cap);
     uintptr_t titleBase;  // 0: unknown build, everything stays off
     void (*log)(const char* text);
+    uint64_t* keepFocus = nullptr;  // set while a request to end exploring Focus must be refused: the player is sprinting
 };
 
 enum Kind : uint8_t { kUsable, kCash, kDrugs, kValuables, kWeapons, kKinds };
@@ -31,7 +32,7 @@ struct Settings {
     bool show[kKinds] = {true, true, true, true, true};
     int range = 20;       // metres
     int brightness = 60;  // percent
-    bool fullSpeed = true, slowDriving = true, noLimit = true, hold = true;
+    bool fullSpeed = true, slowDriving = true, noLimit = true, hold = true, sprint = true, noTint = true;
 };
 
 
@@ -47,6 +48,9 @@ public:
     void tick(double now, bool ready, bool chord, bool key);
     int marks(Mark* out, int cap) const;  // the last tick's
     bool scene = false;  // the front end can draw them into the scene; if not, there is only the sweep
+
+    bool sprintButton = false;  // down now
+    bool focusButton = false;   // any of the title's own Focus buttons is down
 
     static constexpr int kMaxTargets = 48, kMaxObjects = 512, kMaxMarks = 64;
     static constexpr double kPoll = 0.25, kScan = 0.2, kCombatGrace = 3.0, kAfterFocus = 0.6;
@@ -89,7 +93,9 @@ private:
     bool active_[2] = {false, false};
     float limit_ = 0;  // the countdown's full value, learnt while Focus is off
     bool chordWas_ = false, keyWas_ = false, startedByChord_ = false, startedByKey_ = false;
-    double chordSince_ = 0;
+    double chordSince_ = 0, sprintAt_ = -1e9, tookAt_ = -1e9;
+    bool untinted_ = false;
+    float fov_ = 0;
     bool drawing_ = false;
     float titleColour_[4] = {}, colour_[3] = {};
     Target targets_[kMaxTargets];

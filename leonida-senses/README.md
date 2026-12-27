@@ -8,6 +8,8 @@ A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb
 
 - no slow motion (while driving it stays, unless you switch that off)
 - no 30-second limit
+- sprinting doesn't end it
+- no grey screen and no zoom
 - hold L3 + R3 and Focus ends when you let go; a quick press switches it on or off as usual
 
 Everything has its own switch in Pause > PengVIn > Mods > Leonida Senses. A separate "Hold for Focus" key or button can be set in PengVIn's hotkeys.

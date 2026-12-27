@@ -83,6 +83,21 @@ void log(const char* text) { g_host->log(g_host->ctx, PENGVIN_LOG_INFO, utf8(tex
 
 void onBool(uintptr_t user, pengvin_config_id_t, bool value) noexcept { *reinterpret_cast<bool*>(user) = value; }
 void onInt(uintptr_t user, pengvin_config_id_t, int64_t value) noexcept { *reinterpret_cast<int*>(user) = int(value); }
+// Ending exploring Focus. With an ability that isn't on, the title has nothing to end.
+constexpr uintptr_t kEndFocus = 0x27FB790;
+constexpr uint8_t kEndFocusHead[] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0xF6, 0x81, 0xA9, 0x00, 0x00};
+uint64_t g_keepFocus = 0, g_refusedFrom = 0;
+alignas(16) uint8_t g_nothing[0x200];
+void beforeEndFocus(uintptr_t, pengvin_regs_t* r) noexcept {
+    __atomic_store_n(&g_refusedFrom, r->ret, __ATOMIC_RELAXED);
+    r->rcx = reinterpret_cast<uintptr_t>(g_nothing);
+}
+// Where Focus sets its own camera; 0 leaves the camera as it is.
+constexpr uintptr_t kFocusCamera = 0x2803EF2, kSetCamera = 0x156DF90;
+uint64_t g_noZoom = 1;
+bool g_noZoomSet = true;
+void beforeFocusCamera(uintptr_t, pengvin_regs_t* r) noexcept { r->r8 = 0; }
+
 void onChoice(uintptr_t user, pengvin_config_id_t, uint32_t value) noexcept {
     *reinterpret_cast<uint32_t*>(user) = value;
     std::memcpy(g_mod->set.sweep, kPalette[g_sweepColour < 5 ? g_sweepColour : 1], sizeof g_mod->set.sweep);
@@ -97,6 +112,22 @@ void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
         chord = g_host->input.pad_state(slot, &pad) && (pad.buttons & kChord) == kChord;
     }
     const bool key = g_hold && g_host->actions_ext.is_down(g_host->actions_ext.ctx, g_hold);
+    g_mod->sprintButton = g_host->input.is_key_down && g_host->input.is_key_down(PENGVIN_VK_SHIFT);
+    g_mod->focusButton = g_host->input.is_key_down && g_host->input.is_key_down(0x14);  // Caps Lock
+    for (uint32_t slot = 0; slot < 4; ++slot) {
+        pengvin_pad_t pad{};
+        if (!g_host->input.pad_state(slot, &pad)) continue;
+        g_mod->sprintButton = g_mod->sprintButton || (pad.buttons & PENGVIN_PAD_A);
+        g_mod->focusButton = g_mod->focusButton || (pad.buttons & kChord);
+    }
+    __atomic_store_n(&g_noZoom, uint64_t(g_noZoomSet), __ATOMIC_RELAXED);
+    static bool told = false;
+    if (const uint64_t from = __atomic_load_n(&g_refusedFrom, __ATOMIC_RELAXED); from && !told) {
+        told = true;
+        char text[96];
+        std::snprintf(text, sizeof text, "Leonida Senses: Focus kept on while sprinting (asked to end from +0x%zX)", size_t(from - g_host->title_base));
+        log(text);
+    }
     {
         Lock lock;
         g_mod->scene = !g_refused && wallClock() - g_drawn < 1;
@@ -204,7 +235,11 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
         return false;
     g_host = host;
     const bool build = host->title_timestamp == kTitleTimestamp && host->title_image_size == kTitleImageSize;
-    static senses::Senses mod({callNative, readTitle, writeTitle, callTitle, queryObjects, build ? host->title_base : 0, log});
+    static senses::Senses mod({callNative, readTitle, writeTitle, callTitle, queryObjects, build ? host->title_base : 0, log, &g_keepFocus});
+    if (build && !host->hooks.stage_entry(host->hooks.ctx, host->title_base + kEndFocus, kEndFocusHead, sizeof kEndFocusHead, beforeEndFocus, nullptr, 0, &g_keepFocus))
+        log("Leonida Senses: another mod has the end of Focus: sprinting ends it, as usual");
+    if (build && !host->hooks.stage_call(host->hooks.ctx, host->title_base + kFocusCamera, host->title_base + kSetCamera, beforeFocusCamera, nullptr, 0, &g_noZoom, false))
+        log("Leonida Senses: another mod has Focus's camera: it zooms, as usual");
     g_mod = &mod;
     senses::Settings& s = mod.set;
 
@@ -236,6 +271,9 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     addBool("slow_driving", "Slow motion when driving", "Focus still slows time while you drive.", s.slowDriving);
     addBool("no_limit", "No Focus time limit", "Focus stays on until you end it, instead of 30 seconds. Fights, and driving in slow motion, keep the limit.", s.noLimit);
     addBool("hold", "Hold L3 + R3 for Focus", "Hold both sticks in and Focus ends when you let go. A quick press still switches it on or off.", s.hold);
+    addBool("sprint", "Sprint in Focus", "Sprinting no longer ends Focus.", s.sprint);
+    addBool("no_tint", "No grey screen in Focus", "The picture keeps its colours. The game's own glow goes with the grey, so your highlights stay on in Focus instead.", s.noTint);
+    addBool("no_zoom", "No zoom in Focus", "The field of view stays as it is. Takes effect the next time you use Focus.", g_noZoomSet);
 
     pengvin_action_desc_t hold{};
     hold.size = sizeof hold;

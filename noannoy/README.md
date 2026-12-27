@@ -25,8 +25,6 @@ A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb
 
 **Raids:** no police in gang hideout raids.
 
-If you have No Raid Cops or Well Fed, switch them off: they are included.
-
 For title build 1.0.2.1, single player.
 
 ## Known issue

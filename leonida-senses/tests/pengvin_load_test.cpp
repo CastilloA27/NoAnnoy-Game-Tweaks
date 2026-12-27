@@ -57,6 +57,10 @@ int main(int argc, char** argv) {
     host.input.pad_state = [](uint32_t slot, pengvin_pad_t* p) { p->buttons = PENGVIN_PAD_ALL_BUTTONS; return slot == 0; };
     host.hooks.stage_entry = [](uintptr_t, uintptr_t a, const uint8_t* e, size_t n, pengvin_hook_callback_fn before, pengvin_hook_callback_fn after, uintptr_t, const uint64_t* g) {
         assert(a == 0x1427FB790 && n == 7 && e[0] == 0x56 && e[3] == 0x48 && e[6] == 0x20 && before && !after && g && !*g);
+        pengvin_regs_t c{};
+        c.rcx = 5, c.ret = 0x14282FFAC;  // the player's own press ends Focus; anything else is asked to end nothing
+        before(0, &c); assert(c.rcx == 5);
+        c.ret = 0x142000000; before(0, &c); assert(c.rcx != 5 && c.rcx);
         pengvin_regs_t r{};
         r.rcx = 1, before(0, &r);
         assert(!(reinterpret_cast<const uint8_t*>(r.rcx)[0xA9] & 2));  // an ability that isn't on

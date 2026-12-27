@@ -88,7 +88,9 @@ constexpr uintptr_t kEndFocus = 0x27FB790;
 constexpr uint8_t kEndFocusHead[] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20};  // whole instructions
 uint64_t g_keepFocus = 0, g_refusedFrom = 0;
 alignas(16) uint8_t g_nothing[0x200];
+constexpr uintptr_t kPlayersPress = 0x282FFAC;  // where the title handles the player's own press: that one always ends it
 void beforeEndFocus(uintptr_t, pengvin_regs_t* r) noexcept {
+    if (r->ret == g_host->title_base + kPlayersPress) return;
     __atomic_store_n(&g_refusedFrom, r->ret, __ATOMIC_RELAXED);
     r->rcx = reinterpret_cast<uintptr_t>(g_nothing);
 }

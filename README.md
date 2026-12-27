@@ -2,9 +2,9 @@
 
 [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b) mods that remove small annoyances. [NoAnnoy](noannoy) has all of them in one mod.
 
-![A bag outlined in white and a pistol outlined in red on tarmac, with a light sweeping across both](noannoy/images/highlights.gif)
+![Jason on a bench next to a vending machine that is outlined in white, with a light sweeping across it](noannoy/images/sweep.gif)
 
-*Loot is outlined in a colour for its kind, here a bag in white and a pistol in red, and a light sweeps across it.*
+*Things you can use get a white outline and a light that sweeps across them. Loot is coloured by kind.*
 
 ![Focus switched on in the woods: Jason by a creek in a bright, full-colour scene, with white trails across the ground and the minimap at the bottom left](noannoy/images/screenshot.jpg)
 

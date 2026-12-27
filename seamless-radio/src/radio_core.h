@@ -60,7 +60,7 @@ private:
     uint64_t whichPair();
     void keep(uint64_t pair, bool on);
     void tellOwned();
-    void onlyOne(uintptr_t carAt, uintptr_t pedAt, double now);
+    void onlyOne(uintptr_t carAt, uintptr_t pedAt, const uint64_t car[2], double now);
     void forget();
     void say(const char* fmt, ...);
 
@@ -85,6 +85,7 @@ private:
     bool passenger_ = false, cut_ = false;
     uintptr_t heard_[2] = {0, 0};   // the last station of the car and of the earbuds, and since when
     double changed_[2] = {0, 0}, both_ = -1;  // both_: since when they play at once
+    bool onDemand_ = false; // in this car the earbuds have the music, not its radio
     double outAt_ = -1;     // on foot again after a skipped ride
     Handover toCar_, toEars_;
 };

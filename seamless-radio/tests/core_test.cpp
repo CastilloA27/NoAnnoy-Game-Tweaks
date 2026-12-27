@@ -299,10 +299,27 @@ int main() {
         run(r, 1); w.usingCar = w.seated = true; run(r, 1); assert(r.bridging());
         on(CAR) = 1; run(r, .1); assert(!r.bridging());
         w.engine = true; run(r, 4); assert(on(CAR) && !on(EARS) && tuned(CAR) == 0);
-        tune(EARS, 2); on(EARS) = 1; run(r, 1);  // On Demand chosen in the car
-        assert(on(CAR) && !on(EARS) && tuned(CAR) == 2);
+        tune(EARS, 2); on(EARS) = 1; run(r, 1);  // On Demand chosen in the car: it runs on the earbuds
+        assert(!on(CAR) && on(EARS) && tuned(EARS) == 2);
+        on(CAR) = 1; run(r, 1); assert(!on(CAR) && on(EARS));  // the engine started again
+        run(r, 10); tune(EARS, 0); run(r, 2);  // another station: the car's again
+        assert(on(CAR) && !on(EARS) && tuned(CAR) == 0);
+        tune(EARS, 2); on(EARS) = 1; run(r, 1); tune(CAR, 0); on(CAR) = 1; run(r, 2);
+        assert(!on(CAR) != !on(EARS));  // never both
+        on(EARS) = 0; on(CAR) = 1;
         tune(CAR, 1); run(r, .1); on(EARS) = 1; run(r, 1); assert(tuned(CAR) == 1 && !on(EARS));  // the car's was chosen last
         w.seated = false; run(r, .2); w.usingCar = false; run(r, 1); assert(on(EARS) && tuned(EARS) == 1);
+    }
+    {   // On Demand from door to door: on the earbuds all along, and left off when switched off
+        reset(); tune(EARS, 2);
+        Radio r(host());
+        run(r, 1); getIn(r); run(r, 1); assert(on(CAR) && tuned(CAR) == 2);
+        on(EARS) = 1; run(r, 10);  // the title switches them on again
+        assert(on(EARS) && !on(CAR));
+        const int ons = w.ons[EARS];
+        getOut(r); run(r, 3); assert(on(EARS) && tuned(EARS) == 2 && w.ons[EARS] == ons);
+        getIn(r); on(EARS) = 1; run(r, 3); on(EARS) = 0; run(r, 5); assert(!on(CAR) && !on(EARS));
+        getOut(r); run(r, 3); assert(!on(EARS));
     }
     {   // no silence on the way in: the headphones play on until the engine runs, however long that takes
         reset(); w.engine = false;

@@ -71,6 +71,10 @@ void beforeChange(uintptr_t which, pengvin_regs_t* r) noexcept {
     __atomic_store_n(&g_changes[which].from, r->ret, __ATOMIC_RELAXED);
     __atomic_store_n(&g_changes[which].at, milliseconds(), __ATOMIC_RELAXED);
 }
+bool reclothed() {
+    const auto lately = [](int i) { return __atomic_load_n(&g_changes[i].from, __ATOMIC_RELAXED) && milliseconds() - __atomic_load_n(&g_changes[i].at, __ATOMIC_RELAXED) < 2000; };
+    return lately(2) && !lately(0) && !lately(1);
+}
 void tellChanges() {
     for (size_t i = 0; i < 3; ++i) {
         const uint64_t from = __atomic_load_n(&g_changes[i].from, __ATOMIC_RELAXED), ago = milliseconds() - __atomic_load_n(&g_changes[i].at, __ATOMIC_RELAXED);
@@ -139,12 +143,12 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
         return false;
     g_host = host;
     const bool build = host->title_timestamp == kTitleTimestamp && host->title_image_size == kTitleImageSize;
-    static radio::Radio mod({callNative, readTitle, callTitle, build ? host->title_base : 0, log, putOn});
+    static radio::Radio mod({callNative, readTitle, callTitle, build ? host->title_base : 0, log, putOn, reclothed});
     g_mod = &mod;
     addBool("to_car", "Earbuds to car", "Getting in, the car's radio takes over the station your earbuds were playing.", mod.set.toCar);
     addBool("to_earbuds", "Car to earbuds", "Getting out, your earbuds take over the car's station. Needs earbuds or headphones on your character.", mod.set.toEars);
     addBool("stay_on", "Headphones stay on", "Your character no longer takes headphones off in cars. The car's radio still plays.", mod.set.stayOn);
-    addBool("put_back", "Put headphones back on", "Taken off by a building, a loaded save or a cutscene, they go back on outside.", mod.set.putBack);
+    addBool("put_back", "Put headphones back on", "Taken off by the game (buildings, outfits, vehicles, cutscenes), they go back on outside.", mod.set.putBack);
     addBool("keep_earbuds", "Keep earbuds in", "Your earbuds stay in and keep playing in cars, and the car's radio stays off.", mod.set.keepEars);
     if (build && !host->hooks.stage_entry(host->hooks.ctx, host->title_base + kHasRadio, kHasRadioHead, sizeof kHasRadioHead,
                                           beforeHasRadio, nullptr, 0, &g_keep))

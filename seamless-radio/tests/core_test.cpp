@@ -26,6 +26,7 @@ struct World {
     bool playing = true, cutscene = false, wearing = true, usingCar = false, seated = false, carRadio = true;
     bool inside = false, untagged = false, refuses = false;
     int sets = 0, puts = 0;
+    bool clothes = false;
     bool engine = true, driven = false, faded = false;
     bool routed = false, fail = false, stuck = false;
     int tunes[2] = {0, 0}, ons[2] = {0, 0}, offs = 0;
@@ -102,7 +103,8 @@ bool putOn(uintptr_t p, uint64_t item) {
     if (!w.refuses) w.wearing = true;
     return !w.refuses;
 }
-Host host() { return {call, readMem, win64, addr(img), say, putOn}; }
+bool reclothed() { return w.clothes; }
+Host host() { return {call, readMem, win64, addr(img), say, putOn, reclothed}; }
 void run(Radio& r, double s, bool ready = true) { for (double e = now + s; now < e; now += 1.0 / 30) r.tick(now, ready); }
 
 void head(uintptr_t rva, std::initializer_list<int> b) { size_t i = 0; for (int v : b) img[rva + i++] = uint8_t(v); }
@@ -251,6 +253,18 @@ int main() {
         const bool back = how == 0 || how == 1 || how == 3 || how == 4;
         assert(w.puts == (back ? 1 : how == 5 ? 3 : 0) && w.wearing == back && !w.sets);
         if (back) w.wearing = false, run(r, 60), assert(w.puts == 1);  // then the player does
+    }
+    for (int how = 0; how < 3; ++how) {  // a change of clothes outdoors, or lost in a vehicle: back on, on foot; off again at once: the player
+        reset();
+        Radio r(host());
+        run(r, 60);
+        if (how) w.usingCar = w.seated = true, run(r, 10);
+        w.clothes = how != 1; w.wearing = false; run(r, 10);
+        assert(w.puts == (how ? 0 : 1));
+        w.usingCar = w.seated = false; run(r, 8);
+        assert(w.puts == 1 && w.wearing);
+        w.clothes = true; w.wearing = false; run(r, 60); assert(w.puts == 1 && !w.wearing);
+        w.wearing = true; run(r, 30); w.wearing = false; run(r, 10); assert(w.puts == 2 && w.wearing);  // later, the game's doing again
     }
     {   // never both: the car's radio on before its engine counts as ready, and earbuds the title forgot are switched off
         reset(); w.engine = false;

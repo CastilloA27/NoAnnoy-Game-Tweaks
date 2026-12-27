@@ -232,8 +232,9 @@ void Radio::headphones(double now, bool shown) {
         inside_ = in;
     }
     if (inside_) insideAt_ = now;
+    if (wasUsing_) usedAt_ = now;
     if (wearing_) {
-        if (lost_ && tries_) say("Seamless Radio: headphones are back on");
+        if (lost_ && tries_) backAt_ = now, say("Seamless Radio: headphones are back on");
         if (!worn_ || (!pair_ && now >= tryAt_)) {
             if (const uint64_t p = whichPair()) pair_ = p;
             tryAt_ = now + 5;
@@ -243,9 +244,12 @@ void Radio::headphones(double now, bool shown) {
     }
     if (worn_) {
         worn_ = false;
-        lost_ = pair_ && (cut || now - insideAt_ < 5 || now - startAt_ < 30);
+        const char* why = cut ? "while the game had the player" : now - insideAt_ < 5 ? "in a building" : now - startAt_ < 30 ? "after loading" : nullptr;
+        // Off again right after they were put back on is the player's answer.
+        if (!why && now - backAt_ > 20) why = now - usedAt_ < 5 ? "in a vehicle" : h_.reclothed && h_.reclothed() ? "by a change of clothes" : nullptr;
+        lost_ = pair_ && why;
         tries_ = 0, tryAt_ = now + 1.5;
-        if (lost_) say("Seamless Radio: headphones taken off %s", cut ? "while the game had the player" : now - insideAt_ < 5 ? "in a building" : "after loading");
+        if (lost_) say("Seamless Radio: headphones taken off %s", why);
     }
     if (!lost_ || !set.putBack || !h_.putOn || inside_ || !shown || wasUsing_ || now < tryAt_) return;
     if (tries_ == 3) {

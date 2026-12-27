@@ -12,6 +12,7 @@ struct Host {
     uintptr_t titleBase;  // 0: unknown build, everything stays off
     void (*log)(const char* text);
     bool (*putOn)(uintptr_t ped, uint64_t item) = nullptr;  // adds an item (kit | state << 32) to what the player's ped wears
+    bool (*reclothed)() = nullptr;  // the title just put on a whole outfit, and nothing took out the headphones as such
 };
 
 struct Settings {
@@ -68,6 +69,7 @@ private:
     bool worn_ = false, lost_ = false, inside_ = false;
     int tries_ = 0;
     double tryAt_ = 0, lookAt_ = 0, insideAt_ = -1e9, startAt_ = -1, tickAt_ = -1e9;
+    double usedAt_ = -100, backAt_ = -100;  // last in a vehicle; headphones last put back on
     Heard ears_, car_;
     Heard ride_;            // what the player hears on a ride someone else drives: a skipped one ends without a handover
     bool passenger_ = false, cut_ = false;

@@ -2,9 +2,13 @@
 
 A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b) mod that removes small annoyances. Each part can be switched off in **Pause → PengVIn → Mods → NoAnnoy**.
 
-![A bag and a pistol on the ground, outlined, with a light sweeping over them](images/highlights.gif)
+![A bag outlined in white and a pistol outlined in red on tarmac, with a light sweeping across both](images/highlights.gif)
 
-![In game with NoAnnoy](images/screenshot.jpg)
+*Loot is outlined in a colour for its kind, here a bag in white and a pistol in red, and a light sweeps across it.*
+
+![Jason standing on grass by a creek, with white trails across the ground and the minimap at the bottom left](images/screenshot.jpg)
+
+*On foot by a creek in the woods, with the minimap in the corner.*
 
 **Highlights**
 - Loot, doors and usable things are outlined without Focus.

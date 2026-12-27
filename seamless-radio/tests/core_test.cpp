@@ -214,13 +214,29 @@ int main() {
         run(r, 4); on(CAR) = 0; run(r, 2);  // later it is the player's doing
         assert(!on(CAR));
     }
-    {   // On Demand goes along like any station; the radio's off position doesn't
-        reset(); tune(EARS, 2);
+    for (int how = 0; how < 6; ++how) {  // On Demand stays on the earbuds, whatever the car does when it starts
+        reset(); tune(EARS, 2); w.engine = false;
         Radio r(host());
-        run(r, 1); w.usingCar = true; run(r, .8); assert(tuned(CAR) == 2);
-        w.seated = true; run(r, .1); assert(on(CAR));
-        on(EARS) = 0; tune(EARS, 1); run(r, 5); w.seated = false; run(r, .1); w.usingCar = false; run(r, .3);
-        assert(tuned(EARS) == 2 && on(EARS));
+        run(r, 1); w.usingCar = true; run(r, .8); w.seated = true; run(r, 5);
+        assert(r.bridging() && on(EARS) && !on(CAR) && !w.tunes[CAR]);
+        w.engine = true;
+        if (how != 1) tune(CAR, 0), on(CAR) = 1;          // its own station
+        if (how == 2) on(EARS) = 0;                       // and the title silences the earbuds
+        if (how == 3) run(r, 4), on(EARS) = 0, on(CAR) = 1;  // or does so late
+        run(r, 1); assert(on(EARS) && !on(CAR) && tuned(EARS) == 2);
+        run(r, 10); assert(!r.bridging() && on(EARS) && !on(CAR));
+        if (how == 0) w.engine = false, run(r, 5), w.engine = true, tune(CAR, 1), on(CAR) = 1, on(EARS) = 0, run(r, 1), assert(on(EARS) && !on(CAR));  // stalled, started again
+        if (how == 4) {  // lost in the car: its radio goes on with it, and hands it back outside
+            w.wearing = false; on(EARS) = 0; run(r, 1); assert(on(CAR) && tuned(CAR) == 2); run(r, 5);
+            w.wearing = true;
+        }
+        if (how == 5) {  // switched off by the player: off
+            on(EARS) = 0; run(r, 10); assert(!on(EARS) && !on(CAR));
+        }
+        w.seated = false; run(r, .5); w.usingCar = false; run(r, 2);
+        assert(on(EARS) == (how != 5) && tuned(EARS) == 2);
+    }
+    {   // the radio's off position doesn't go along
         reset(); tune(EARS, 3);
         Radio off(host());
         run(off, 1); w.usingCar = true; run(off, .8); assert(tuned(CAR) == 1);
@@ -328,12 +344,11 @@ int main() {
     {   // On Demand from door to door: on the earbuds all along, and left off when switched off
         reset(); tune(EARS, 2);
         Radio r(host());
-        run(r, 1); getIn(r); run(r, 1); assert(on(CAR) && tuned(CAR) == 2);
-        on(EARS) = 1; run(r, 10);  // the title switches them on again
+        run(r, 1); getIn(r); run(r, 10);
         assert(on(EARS) && !on(CAR));
         const int ons = w.ons[EARS];
         getOut(r); run(r, 3); assert(on(EARS) && tuned(EARS) == 2 && w.ons[EARS] == ons);
-        getIn(r); on(EARS) = 1; run(r, 3); on(EARS) = 0; run(r, 5); assert(!on(CAR) && !on(EARS));
+        getIn(r); run(r, 8); on(EARS) = 0; run(r, 5); assert(!on(CAR) && !on(EARS));
         getOut(r); run(r, 3); assert(!on(EARS));
     }
     {   // no silence on the way in: the headphones play on until the engine runs, however long that takes

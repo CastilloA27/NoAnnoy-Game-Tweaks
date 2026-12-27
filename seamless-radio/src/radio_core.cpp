@@ -49,6 +49,7 @@ constexpr uintptr_t kEmitterStation = 0x1C0, kEmitterOn = 0x3D7;                
 constexpr uintptr_t kStationSettings = 0x360, kSettingsHash = 0x08;
 constexpr uint32_t kRadioOff = 0x077E9145u;
 constexpr uint32_t kOnDemand = 0x48548C26u;  // a station like the others, but the title runs it on the earbuds when they are worn
+constexpr double kGuard = 6;  // after an engine start, On Demand on the earbuds is kept from the title's handover
 constexpr int kSource = 8;  // the player's own choice, as the radio wheel's
 
 struct Retune { uint64_t station; int32_t slot; uint32_t flags; int32_t source; uint8_t first, second, pad[2]; };
@@ -150,7 +151,7 @@ void Radio::forget() {
     cut_ = cut_ || (passenger_ && ride_.station);
     ears_ = car_ = {};
     toCar_ = toEars_ = {};
-    wasUsing_ = wasSeated_ = wasRunning_ = wearing_ = bridging_ = false;
+    wasUsing_ = wasSeated_ = wasRunning_ = wearing_ = bridging_ = onDemand_ = false;
 }
 
 void Radio::begin(Handover& h, const Heard& what, double now, const char* where) {
@@ -307,7 +308,7 @@ void Radio::headphones(double now, bool shown, bool inVehicle) {
 
 // In a car the title silences the earbuds when the car's radio takes over, but it didn't see that if they were kept on
 // until then. Of two stations the one chosen last stays, in the car. On Demand stays on the earbuds: switched off there,
-// the title shows the radio as off.
+// the title shows the radio as off, and a car starting on its own station would replace it.
 void Radio::onlyOne(uintptr_t carAt, uintptr_t pedAt, const uint64_t car[2], double now) {
     const Set s[2] = {look(carAt), look(pedAt)};
     for (int i = 0; i < 2; ++i)
@@ -317,9 +318,9 @@ void Radio::onlyOne(uintptr_t carAt, uintptr_t pedAt, const uint64_t car[2], dou
         return;
     }
     if (both_ < 0) both_ = now;
-    if (now - both_ < .3) return;  // the title does it by itself, normally
+    if (!onDemand_ && now - both_ < .3) return;  // the title does it by itself, normally
     both_ = -1;
-    if (wearing_ && s[1].hash == kOnDemand && (s[0].hash == kOnDemand || changed_[1] > changed_[0])) {
+    if (wearing_ && s[1].hash == kOnDemand && (onDemand_ || s[0].hash == kOnDemand || changed_[1] > changed_[0])) {
         const uint64_t a[3] = {car[0], car[1], 1};
         native(TURN_ENTITY_RADIO_OFF, a, 3);
         if (!onDemand_) say("Seamless Radio: On Demand plays on the earbuds: the car's radio is off");
@@ -415,12 +416,16 @@ void Radio::tick(double now, bool ready) {
         toEars_ = {};
         ride_ = wearing_ && now - ears_.at <= kFresh ? ears_ : Heard{};
         passenger_ = cut_ = false;
-        if (set.toCar) begin(toCar_, ears_, now, "the car");
+        onDemand_ = set.toCar && wearing_ && ears_.hash == kOnDemand && now - ears_.at <= kFresh;
+        demand_ = onDemand_ ? ears_ : Heard{};
+        guard_ = -1;
+        if (onDemand_) say("Seamless Radio: On Demand stays on the earbuds");
+        else if (set.toCar) begin(toCar_, ears_, now, "the car");
         ears_ = {};
     }
     if (!seated && wasSeated_) {
         toCar_ = {};
-        if (set.toEars) begin(toEars_, car_, now, "the earbuds");
+        if (set.toEars) begin(toEars_, onDemand_ ? demand_ : car_, now, "the earbuds");
         car_ = {};
     }
     if (!using_) toCar_ = {};
@@ -444,12 +449,18 @@ void Radio::tick(double now, bool ready) {
             work(toCar_, uintptr_t(carAt), car, seated && (running || !wearing_), now, "the car");
         }
     }
-    wasRunning_ = running;
-    if (!seated) onDemand_ = false;
-    else if (onDemand_ && !toCar_.active) {
+    if (!using_) onDemand_ = false;
+    if (onDemand_ && seated && !wearing_) {  // lost on the way: the car's radio goes on with it
+        onDemand_ = false;
+        if (set.toCar) begin(toCar_, demand_, now, "the car");
+    }
+    if (onDemand_ && !toCar_.active) {
+        if (running && !wasRunning_ && now - demand_.at <= 1) guard_ = now, demandAt_ = 0;  // the title's own handover comes now
         const Set s = look(uintptr_t(pedAt));
+        const bool guarded = guard_ >= 0 && now - guard_ < kGuard;
         if (s.on && s.station) {
             if (passenger_ && shown) ride_ = {s.station, s.hash, now};
+            if (s.hash == kOnDemand) demand_ = {s.station, s.hash, now};
             const Set c = look(uintptr_t(carAt));
             if (s.hash != kOnDemand && set.toCar && running && hasRadio && c.emitter) {  // onlyOne ends the earbuds' part
                 onDemand_ = false;
@@ -458,11 +469,23 @@ void Radio::tick(double now, bool ready) {
                 native(TURN_ENTITY_RADIO_ON, a, 3);
                 say("Seamless Radio: station %08X back to the car", s.hash);
             }
+        } else if (guarded && s.emitter) {  // silenced by that handover: undone
+            if (now >= demandAt_) {
+                demandAt_ = now + kRetry;
+                const uint64_t off[3] = {car[0], car[1], 1}, on[3] = {ped[0], ped[1], 1};
+                if (look(uintptr_t(carAt)).on) native(TURN_ENTITY_RADIO_OFF, off, 3);
+                if (s.station != demand_.station) retune(uintptr_t(pedAt), s.emitter, demand_.station);
+                native(TURN_ENTITY_RADIO_ON, on, 3);
+            }
+        } else if (running && look(uintptr_t(carAt)).on) {
+            onDemand_ = false;  // the car's radio was chosen
         }
     }
+    wasRunning_ = running;
     if (set.toCar && running && hasRadio && !toCar_.active) onlyOne(uintptr_t(carAt), uintptr_t(pedAt), car, now);
     else both_ = -1;
-    bridging_ = wearing_ && ((toCar_.active && hasRadio && !running) || (toEars_.active && using_ && !seated));
+    bridging_ = wearing_ && ((toCar_.active && hasRadio && !running) || (toEars_.active && using_ && !seated) ||
+                              (onDemand_ && hasRadio && now - demand_.at <= 1 && (!running || (guard_ >= 0 && now - guard_ < kGuard / 2))));
     if (toEars_.active && wearing_) work(toEars_, uintptr_t(pedAt), ped, true, now, "the earbuds");
     else if (toEars_.active && now - toEars_.since > kGiveUp) toEars_ = {};  // no earbuds on
 }

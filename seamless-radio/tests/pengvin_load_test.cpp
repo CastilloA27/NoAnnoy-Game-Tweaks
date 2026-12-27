@@ -40,6 +40,14 @@ int main(int argc, char** argv) {
     };
     host.config.get_bool = [](uintptr_t, pengvin_config_id_t id) { return id < 4; };
     host.hooks.stage_entry = [](uintptr_t, uintptr_t a, const uint8_t* e, size_t n, pengvin_hook_callback_fn before, pengvin_hook_callback_fn after, uintptr_t, const uint64_t* g) {
+        if (a == host.title_base + 0x1CF4740) {  // taking the headphones off: never without asking about a radio
+            assert(n == 8 && e[0] == 0x41 && e[7] == 0x53 && before && !after && g && *g == 1);
+            pengvin_regs_t c{};
+            c.rcx = 7, before(0, &c);
+            assert(c.rcx == 7 && c.rdx && *reinterpret_cast<const uint32_t*>(c.rdx + 0x9C) == 0x1FFFF);
+            c.rdx = 9, before(0, &c), assert(c.rdx == 9);
+            return true;
+        }
         assert(a == host.title_base + 0x5123680 && n == 7 && e[0] == 0x48 && before && !after && g);
         hook = before, gate = g, ++hooks;
         return true;

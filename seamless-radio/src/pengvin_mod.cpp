@@ -11,6 +11,10 @@ constexpr uint32_t kTitleTimestamp = 0x6AF783D4u, kTitleImageSize = 0x0B06D000u;
 constexpr uintptr_t kHasRadio = 0x5123680, kPlayerVehicle = 0xAB760C8;
 // The same question from who takes the headphones off when the answer is yes: the title itself, getting in, and a script.
 constexpr uintptr_t kAsks[] = {0x1CF475A, 0x4C0C374};
+// The title's own way of taking them off (ped, vehicle). Put straight into a vehicle, as when a save loads, it is called with
+// no vehicle, and then doesn't ask about a radio.
+constexpr uintptr_t kTakeOff = 0x1CF4740;
+constexpr uint8_t kTakeOffHead[] = {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53};
 constexpr uint8_t kHasRadioHead[] = {0x48, 0x83, 0xEC, 0x28, 0x48, 0x85, 0xC9};
 
 const pengvin_host_api_t* g_host = nullptr;
@@ -38,6 +42,12 @@ void beforeHasRadio(uintptr_t, pengvin_regs_t* r) noexcept {
 
 // Told there is no radio, they leave the headphones on. The title still mutes them for the car's radio.
 void afterAsks(uintptr_t, pengvin_regs_t* r) noexcept { r->rax &= ~uint64_t(0xFF); }
+
+// With no vehicle, one that doesn't exist: the title then asks, and is told there is no radio.
+alignas(16) uint8_t g_noVehicle[0x100];
+void beforeTakeOff(uintptr_t, pengvin_regs_t* r) noexcept {
+    if (!r->rdx) r->rdx = reinterpret_cast<uintptr_t>(g_noVehicle);
+}
 
 void onBool(uintptr_t user, pengvin_config_id_t, bool value) noexcept { *reinterpret_cast<bool*>(user) = value; }
 
@@ -74,6 +84,9 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     if (build && !host->hooks.stage_entry(host->hooks.ctx, host->title_base + kHasRadio, kHasRadioHead, sizeof kHasRadioHead,
                                           beforeHasRadio, nullptr, 0, &g_keep))
         log("Seamless Radio: another mod has the title's radio check: \"Keep earbuds in\" won't work");
+    *reinterpret_cast<uint32_t*>(g_noVehicle + 0x9C) = 0x1FFFF;
+    if (build && !host->hooks.stage_entry(host->hooks.ctx, host->title_base + kTakeOff, kTakeOffHead, sizeof kTakeOffHead, beforeTakeOff, nullptr, 0, &g_worn))
+        log("Seamless Radio: another mod has the way headphones come off: they may when a save loads in a car");
     for (uintptr_t site : kAsks)
         if (build && !host->hooks.stage_call(host->hooks.ctx, host->title_base + site, host->title_base + kHasRadio, nullptr, afterAsks, 0, &g_worn, false))
             log("Seamless Radio: another mod has a check for the car's radio: headphones may come off in cars, as usual");

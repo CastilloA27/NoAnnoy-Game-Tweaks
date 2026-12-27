@@ -32,8 +32,10 @@ alignas(16) uint8_t comp[0x80], ability[2][0x400];
 
 alignas(16) uint8_t effect[0x130], layers[7 * 0x38], curves[5 * 0x80];  // Focus's screen effect
 uint64_t holder;
+alignas(16) uint8_t sounds[2][0x70];  // Focus's
 
 struct World {
+    int mixStops = 0, mixStarts = 0;
     bool aiming = false, aimCam = false;
     bool playing = true, driving = false, cutscene = false, combat = false, fail = false;
     int attackers = 0;
@@ -103,6 +105,7 @@ bool writeMem(uintptr_t p, const void* in, size_t n) {
     bool mine = false;  // only the two Focus values and the grey's curves may ever be written
     for (int c = 0; c < 5; ++c) mine = mine || p == addr(curves) + size_t(c) * 0x80 + 0x24;
     for (auto& a : ability) mine = mine || p == addr(a) + 0x78 || p == addr(a) + 0xC4;
+    for (auto& s : sounds) if (p == addr(s) + 0x10) { assert(n == 8); std::memcpy(reinterpret_cast<void*>(p), in, n); return true; }
     assert(mine && n == 4);
     ++w.writes;
     std::memcpy(reinterpret_cast<void*>(p), in, n);
@@ -112,6 +115,8 @@ bool win64(uintptr_t f, const uint64_t* a, size_t n, uint64_t* rax) {
     if (w.fail) return false;
     *rax = 0;
     switch (f - addr(img)) {
+        case 0x14EA9B0: assert(n == 2 && a[0] == 0x777 && a[1] == 0); ++w.mixStops; break;
+        case 0x5DC890: assert(n == 4 && a[0] == 0xC2460F07 && a[2] % 16 == 0 && a[3] == 1); ++w.mixStarts; *reinterpret_cast<uint64_t*>(a[1]) = 0x777; break;
         case 0x28DFD70: assert(n == 1 && a[0] == 0x0CCBB65B); *rax = addr(&holder); break;
         case 0xD0F070: assert(n == 3 && a[0] && a[1] <= 1 && a[2] == 5); if (a[1]) w.glow.insert(a[0]); else w.glow.erase(a[0]); ++w.submits; break;
         case 0x35D52D0: assert(n == 1 && a[0] % 16 == 0); std::memcpy(img + 0x6B531E0, reinterpret_cast<void*>(a[0]), 16); break;
@@ -140,6 +145,13 @@ void setup() {
     head(0x35D52D0, {0xC5, 0xF8, 0x28, 0x01, 0xC5, 0xF8, 0x29, 0x05, 0x04, 0xDF, 0x57, 0x03});
     head(0x28DFD70, {0x85, 0xC9, 0x74, 0x76, 0x44, 0x8B, 0x05, 0xAD, 0x63, 0x29, 0x08, 0x45});
     holder = addr(effect);
+    head(0x5DC890, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x89, 0xCE, 0xB9});
+    head(0x14EA9B0, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x89, 0xCE});
+    for (size_t i = 0; i < 2; ++i) {
+        at<uint64_t>(img, 0xAAC19E0 + 8 * i) = addr(sounds[i]);
+        at<uint64_t>(sounds[i], 0) = addr(img) + (i ? 0x61DDEB0 : 0x61DDE60);
+        at<uint32_t>(sounds[i], 0x60) = i ? 0x3945D722 : 0xC2460F07;
+    }
     at<uint32_t>(effect, 0) = 0x0CCBB65B, at<uint32_t>(effect, 0x28) = 7, at<uint64_t>(effect, 0x30) = addr(layers);
     at<uint32_t>(effect, 0x118) = 5, at<uint64_t>(effect, 0x120) = addr(curves);
     at<uint32_t>(layers, 2 * 0x38 + 8) = 1, at<uint32_t>(layers, 3 * 0x38 + 8) = 2;
@@ -310,6 +322,20 @@ int main() {
         m.set.noTint = false; run(m, 1); assert(w.glow.empty());
         focusActive(1, false); run(m, 1); assert(!w.keepFocus);
     }
+    {   // the music: exploring's fade goes when it is to play, one is started when it is to fade; the title's is never doubled
+        reset();
+        Senses m(real());
+        uint64_t& mix = at<uint64_t>(sounds[0], 0x10);
+        using S = Senses;
+        m.hush(S::kPlays); run(m, 1); m.hush(S::kPlays); assert(!w.mixStops);
+        mix = 0x777; m.hush(S::kTitles); m.hush(S::kFades); assert(!w.mixStops && !w.mixStarts);
+        m.hush(S::kPlays); m.hush(S::kPlays); assert(w.mixStops == 1 && !mix);
+        m.hush(S::kFades); m.hush(S::kFades); assert(w.mixStarts == 1 && !mix);
+        m.hush(S::kPlays); m.hush(S::kPlays); assert(w.mixStops == 2);
+        m.hush(S::kFades); m.hush(S::kTitles); m.hush(S::kTitles); assert(w.mixStarts == 2 && w.mixStops == 3);
+        at<uint64_t>(sounds[0], 0) += 8; mix = 0x777; m.hush(S::kPlays); assert(w.mixStops == 3);  // not that sound
+        at<uint64_t>(sounds[0], 0) -= 8; mix = 0;
+    }
     {   // the grey: only its two layers' curves are touched, and put back
         reset();
         Senses m(real());
@@ -342,7 +368,10 @@ int main() {
         w.driving = true; run(m, .5); assert(speed(0) == 0 && speed(1) == 0);
         m.set.slowDriving = false; run(m, .5); assert(speed(1) == 1);
         w.driving = false; run(m, 1); w.aiming = true; run(m, .1); assert(speed(0) == 0 && speed(1) == 0);
-        assert(!m.fullSpeed()); w.aiming = false; run(m, .1); assert(speed(1) == 1 && m.fullSpeed());
+        assert(m.music() == Senses::kTitles); focusActive(0, true); run(m, .1); assert(m.music() == Senses::kFades);
+        m.set.slowMusic = true; run(m, .1); assert(m.music() == Senses::kPlays); m.set.slowMusic = false; focusActive(0, false);
+        w.aiming = false; run(m, .1); assert(speed(1) == 1 && m.music() == Senses::kPlays);
+        m.set.focusMusic = false; run(m, .1); assert(m.music() == Senses::kTitles); m.set.focusMusic = true; run(m, .1);
         w.aimCam = true; run(m, .1); assert(speed(1) == 0);
         m.set.slowAiming = false; run(m, .1); assert(speed(1) == 1);
         m.set.slowAiming = true; w.aimCam = false; w.driving = true; run(m, 1); assert(speed(1) == 1);

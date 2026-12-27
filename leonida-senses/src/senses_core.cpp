@@ -48,13 +48,15 @@ struct Fn { uintptr_t rva; uint8_t head[12]; };
 constexpr Fn kHighlight = {0xD0F070, {0x84, 0xD2, 0x75, 0x0F, 0xC5, 0xF0, 0x57, 0xC9, 0x41, 0xB8, 0xFF, 0xFF}};    // (entity, on, priority): a sweep of light over it
 constexpr Fn kGlowColour = {0x35D52D0, {0xC5, 0xF8, 0x28, 0x01, 0xC5, 0xF8, 0x29, 0x05, 0x04, 0xDF, 0x57, 0x03}};   // (const float[4]): one for all of them
 constexpr Fn kFindEffect = {0x28DFD70, {0x85, 0xC9, 0x74, 0x76, 0x44, 0x8B, 0x05, 0xAD, 0x63, 0x29, 0x08, 0x45}};    // (hash) -> its definition's holder
+constexpr Fn kMixStart = {0x5DC890, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x89, 0xCE, 0xB9}};     // (hash, mix** slot, list*, bool)
+constexpr Fn kMixStop = {0x14EA9B0, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x89, 0xCE}};     // (mix*, 0)
 constexpr Fn kLootClass = {0x51D0BC0, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x48, 0x48, 0x85, 0xC9}};    // (object) -> class
 constexpr Fn kQuery = {0x2672220, {0x56, 0x48, 0x81, 0xEC, 0xC0, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x94, 0x24}};
 constexpr Fn kPedFromHandle = {0x526E340, {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x86, 0x8F, 0x1C, 0xFB, 0x48, 0x85}}; // (&Ped) -> CPed*
 constexpr Fn kAbilityComp = {0x1248370, {0x48, 0x85, 0xC9, 0x74, 0x0B, 0x8B, 0x89, 0x9C, 0x00, 0x00, 0x00, 0xE9}};  // (CPed*) -> comp
 constexpr Fn kAttachedTo = {0x4DE6230, {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x17, 0x00, 0x00, 0x00, 0x48, 0x85, 0xC0}};  // (entity id) -> parent
 constexpr Fn kSpeed = {0xC4AB10, {0x56, 0x57, 0x48, 0x83, 0xEC, 0x38, 0xC5, 0xF8, 0x29, 0x74, 0x24, 0x20}};         // reads kSpeedAt
-constexpr Fn kAll[] = {kHighlight, kGlowColour, kFindEffect, kLootClass, kQuery, kPedFromHandle,
+constexpr Fn kAll[] = {kHighlight, kGlowColour, kFindEffect, kMixStart, kMixStop, kLootClass, kQuery, kPedFromHandle,
                        kAbilityComp, kAttachedTo, kSpeed};
 
 constexpr uintptr_t kGlowColourAt = 0x6B531E0; // what kGlowColour sets
@@ -258,6 +260,32 @@ void Senses::tint() {
     }
 }
 
+// Exploring Focus's sound, and what the title keeps in it.
+constexpr uintptr_t kSound = 0xAAC19D0 + 2 * 8, kSoundVtable = 0x61DDE60, kSoundMix = 0x10, kSoundMixHash = 0x60;
+void Senses::hush(Music want) {
+    uint64_t sound = 0, vtable = 0, mix = 0, rax = 0;
+    uint32_t hash = 0;
+    if (engine_ != 1 || !h_.read(h_.titleBase + kSound, &sound, 8) || !sound || !h_.read(uintptr_t(sound), &vtable, 8) ||
+        vtable != h_.titleBase + kSoundVtable || !h_.read(uintptr_t(sound) + kSoundMix, &mix, 8) || !h_.read(uintptr_t(sound) + kSoundMixHash, &hash, 4))
+        return;
+    if (want == kPlays && mix) {
+        const uint64_t a[2] = {mix, 0}, none = 0;
+        h_.write(uintptr_t(sound) + kSoundMix, &none, 8);
+        h_.callWin64(h_.titleBase + kMixStop.rva, a, 2, &rax);
+        if (!loggedMusic_) say("Leonida Senses: Focus's fade stopped: the music plays on");
+        loggedMusic_ = true;
+    }
+    if (want == kFades && !mix && !fade_ && hash) {
+        alignas(16) uint64_t list[2] = {0, 0};  // no changes to the mix, as the title starts it
+        const uint64_t a[4] = {hash, reinterpret_cast<uintptr_t>(&fade_), reinterpret_cast<uintptr_t>(list), 1};
+        h_.callWin64(h_.titleBase + kMixStart.rva, a, 4, &rax);
+    } else if (want != kFades && fade_) {
+        const uint64_t a[2] = {fade_, 0};
+        fade_ = 0;
+        h_.callWin64(h_.titleBase + kMixStop.rva, a, 2, &rax);
+    }
+}
+
 void Senses::focus(double now, bool chord, bool key) {
     const bool was = active_[1];
     for (int s = 0; s < 2; ++s) {
@@ -281,7 +309,8 @@ void Senses::focus(double now, bool chord, bool key) {
         aiming = flag(IS_PLAYER_FREE_AIMING, &player, 1) || flag(IS_AIM_CAM_ACTIVE);
         full = !aiming;
     }
-    full_ = full;
+    const bool on = active_[0] || active_[1];
+    music_ = full ? (set.focusMusic ? kPlays : kTitles) : set.slowMusic ? kPlays : on ? kFades : kTitles;
     for (uintptr_t a : ability_) {
         float v = 0;
         const float want = full ? 1.f : 0.f;

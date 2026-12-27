@@ -32,7 +32,7 @@ int main(int argc, char** argv) {
     host.title_image_size = 0x0B06D000u;
     host.log = logFn;
     host.config.register_bool = [](uintptr_t, pengvin_utf8_t key, pengvin_utf8_t label, pengvin_utf8_t text, bool def, pengvin_config_bool_fn fn, uintptr_t user) -> pengvin_config_id_t {
-        assert(fn && user && text.len && (def || key.len == 7));  // only "markers" is off
+        assert(fn && user && text.len && (def || key.len == 7 || key.len == 10));  // only "markers" is off
         std::printf("setting %.*s: %.*s\n", int(key.len), reinterpret_cast<const char*>(key.data), int(label.len), reinterpret_cast<const char*>(label.data));
         fn(user, 1, true);
         return pengvin_config_id_t(++bools);
@@ -77,7 +77,7 @@ int main(int argc, char** argv) {
     host.hooks.stage_call = [](uintptr_t, uintptr_t site, uintptr_t target, pengvin_hook_callback_fn before, pengvin_hook_callback_fn after, uintptr_t, const uint64_t* g, bool skip) {
         assert(site == 0x14035B6ED && target == 0x14035B7D0 && before && !after && g && !*g && !skip);
         pengvin_regs_t c{};
-        before(0, &c); assert(c.rcx == 1);
+        before(0, &c); assert(c.rcx == 0);  // not in Focus at full speed: as the title has it
         return true;
     };
     host.input.is_key_down = [](uint8_t) { return false; };
@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
     host.memory.read = [](uintptr_t, uint8_t* out, size_t n) { ++reads; std::memset(out, 0xCC, n); return true; };
     host.memory.write = [](uintptr_t, const uint8_t*, size_t) { assert(!"no writes on unknown code"); return false; };
     host.memory.call_win64 = [](uintptr_t, const uint64_t*, size_t, uint64_t*, uint32_t*) { assert(!"no title calls on unknown code"); return false; };
-    assert(entry(&host, &cb) && cb.tick && !cb.overlay && scene && bools == 16 && ints == 5 && choices == 4 && actions == 1);
+    assert(entry(&host, &cb) && cb.tick && !cb.overlay && scene && bools == 17 && ints == 5 && choices == 4 && actions == 1);
     for (int f = 0; f < 90; ++f) cb.tick(cb.user, uint32_t(f), 1.0 / 30, f > 10);
     assert(reads == 1);
     pengvin_pre_upscale_frame_t f{};

@@ -104,7 +104,12 @@ void beforeWalkOnly(uintptr_t, pengvin_regs_t* r) noexcept { r->rcx = reinterpre
 // While the player's Focus sounds, the title's audio turns the music down to nothing (told 0: sounding, 1: not).
 constexpr uintptr_t kMusicAsk = 0x35B6ED, kMusicSet = 0x35B7D0;
 uint64_t g_music = 0;
-void beforeMusic(uintptr_t, pengvin_regs_t* r) noexcept { r->rcx = 1; }
+uint32_t g_wantMusic = 0;
+void beforeMusic(uintptr_t, pengvin_regs_t* r) noexcept {
+    const auto want = senses::Senses::Music(__atomic_load_n(&g_wantMusic, __ATOMIC_RELAXED));
+    if (want == senses::Senses::kPlays) r->rcx = 1;
+    if (g_mod) g_mod->hush(want);
+}
 void onChoice(uintptr_t user, pengvin_config_id_t, uint32_t value) noexcept {
     *reinterpret_cast<uint32_t*>(user) = value;
     std::memcpy(g_mod->set.sweep, kPalette[g_sweepColour < 5 ? g_sweepColour : 1], sizeof g_mod->set.sweep);
@@ -133,7 +138,8 @@ void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
         g_mod->focusButton = g_mod->focusButton || (pad.buttons & PENGVIN_PAD_RIGHT_THUMB);
     }
     __atomic_store_n(&g_mayRun, uint64_t(g_mod->set.sprint), __ATOMIC_RELAXED);
-    __atomic_store_n(&g_music, uint64_t(ready && g_mod->set.focusMusic && g_mod->fullSpeed()), __ATOMIC_RELAXED);
+    __atomic_store_n(&g_wantMusic, uint32_t(ready ? g_mod->music() : senses::Senses::kTitles), __ATOMIC_RELAXED);
+    if (ready) __atomic_store_n(&g_music, uint64_t(1), __ATOMIC_RELAXED);
     static bool told = false;
     if (const uint64_t from = __atomic_load_n(&g_refusedFrom, __ATOMIC_RELAXED); from && !told) {
         told = true;
@@ -298,7 +304,8 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     addBool("no_limit", "No Focus time limit", "Focus stays on until you end it, instead of 30 seconds. Fights, and driving in slow motion, keep the limit.", s.noLimit);
     addBool("hold", "Hold L3 + R3 for Focus", "Hold both sticks in and Focus ends when you let go. A quick press still switches it on or off.", s.hold);
     addBool("sprint", "Sprint in Focus", "You can run and sprint in Focus, and it stays on.", s.sprint);
-    addBool("focus_music", "Music in Focus", "Headphones and radios play on in Focus, except while it slows time.", s.focusMusic);
+    addBool("focus_music", "Music in Focus", "Headphones and radios play on in Focus at full speed.", s.focusMusic);
+    addBool("slow_music", "Music in slow motion", "They also play on while Focus slows time. Off: they fade out for it.", s.slowMusic);
     addBool("no_tint", "No grey screen in Focus", "The picture keeps its colours. Focus's own glow stays, and so do your highlights.", s.noTint);
 
     pengvin_action_desc_t hold{};

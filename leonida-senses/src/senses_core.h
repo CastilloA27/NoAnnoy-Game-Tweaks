@@ -33,7 +33,7 @@ struct Settings {
     bool show[kKinds] = {true, true, true, true, true};
     int range = 20;       // metres
     int brightness = 60;  // percent
-    bool fullSpeed = true, slowDriving = true, slowAiming = true, focusMusic = true, noLimit = true, hold = true, sprint = true, noTint = true;
+    bool fullSpeed = true, slowDriving = true, slowAiming = true, focusMusic = true, slowMusic = false, noLimit = true, hold = true, sprint = true, noTint = true;
 };
 
 
@@ -42,7 +42,10 @@ struct Mark { float axes[3][3], at[3], lo[3], hi[3], alpha; Kind kind; bool dot;
 
 class Senses {
 public:
-    bool fullSpeed() const { return full_; }  // Focus, on or not, is or would be without slow motion now
+    // The music in Focus. Exploring Focus's sound comes with a mix that fades it out; aiming Focus's doesn't.
+    enum Music : uint32_t { kTitles, kPlays, kFades };
+    Music music() const { return music_; }  // what is wanted now
+    void hush(Music want);                  // on the title's audio thread, every update: makes it so
     explicit Senses(const Host& host) : h_(host) {}
     Settings set;  // written by the settings callbacks, read on the script thread
 
@@ -76,7 +79,9 @@ private:
     bool abilities();
     void focus(double now, bool chord, bool key);
     void tint();
-    bool full_ = false;
+    Music music_ = kTitles;
+    alignas(8) uint64_t fade_ = 0;  // hush(): the fading mix, when it was started here; the title clears it if it ends
+    bool loggedMusic_ = false;
     void scan(double now);
     void offer(const Entity& e, Kind kind, float range);
     void outline(Target& t, bool on);

@@ -287,6 +287,7 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     addBool("markers", "Loot markers", "A small dot on screen over each piece of loot, also through walls.", s.markers);
     addBool("full_speed", "Focus at full speed", "No slow motion in Focus outside fights. Fights keep it.", s.fullSpeed);
     addBool("slow_driving", "Slow motion when driving", "Focus still slows time while you drive.", s.slowDriving);
+    addBool("slow_aiming", "Slow motion when aiming", "Focus still slows time while you aim.", s.slowAiming);
     addBool("no_limit", "No Focus time limit", "Focus stays on until you end it, instead of 30 seconds. Fights, and driving in slow motion, keep the limit.", s.noLimit);
     addBool("hold", "Hold L3 + R3 for Focus", "Hold both sticks in and Focus ends when you let go. A quick press still switches it on or off.", s.hold);
     addBool("sprint", "Sprint in Focus", "You can run and sprint in Focus, and it stays on.", s.sprint);

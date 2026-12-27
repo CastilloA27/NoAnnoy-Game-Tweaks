@@ -11,6 +11,8 @@ namespace {
 // Title build 1.0.2.1 native ids (ragetools/vi-natives; argument cells in brackets).
 constexpr uint64_t PLAYER_PED_ID = 0x6471F11FF69D8A77ull;                 // [0] -> Ped
 constexpr uint64_t GET_PLAYER_INDEX = 0x26A8372BB81C7A4Full;              // [0] -> int
+constexpr uint64_t IS_PLAYER_FREE_AIMING = 0xB41E31626C906982ull;         // [1] player -> BOOL
+constexpr uint64_t IS_AIM_CAM_ACTIVE = 0x46F61F889670BA90ull;             // [0] -> BOOL
 constexpr uint64_t IS_PLAYER_PLAYING = 0x93551A734004CA67ull;             // [1] -> BOOL
 constexpr uint64_t IS_PED_DEAD_OR_DYING = 0x7736AFC7CCE82124ull;          // [3] ped, BOOL -> BOOL
 constexpr uint64_t IS_SCREEN_FADED_OUT = 0x20D007B80AB8D37Full;           // [0] -> BOOL
@@ -260,6 +262,8 @@ void Senses::focus(double now, bool chord, bool key) {
     const bool was = active_[1];
     for (int s = 0; s < 2; ++s) {
         uint8_t f = 0;
+        uint64_t vtable = 0;  // still the same thing? it is only looked up now and then
+        if (ability_[s] && (!h_.read(ability_[s], &vtable, 8) || vtable != h_.titleBase + kAbilityVtable[s])) ability_[s] = 0;
         active_[s] = ability_[s] && h_.read(ability_[s] + kActiveFlags, &f, 1) && (f & 2);
         if (active_[s]) focusSeen_ = now;
     }
@@ -271,7 +275,12 @@ void Senses::focus(double now, bool chord, bool key) {
         __atomic_store_n(h_.keepFocus, uint64_t(set.sprint && active_[1] && now - sprintAt_ < .5 && !chord && !key && !focusButton && !driving_ && !cutscene_), __ATOMIC_RELAXED);
 
     // Speed. 0 is the title's own value: no override. Anything else but our 1 belongs to someone else.
-    const bool full = set.fullSpeed && !fight_ && !(driving_ && set.slowDriving);
+    bool full = set.fullSpeed && !fight_ && !(driving_ && set.slowDriving), aiming = false;
+    if (full && set.slowAiming && !driving_) {
+        const uint64_t player = uint32_t(native(GET_PLAYER_INDEX));
+        aiming = flag(IS_PLAYER_FREE_AIMING, &player, 1) || flag(IS_AIM_CAM_ACTIVE);
+        full = !aiming;
+    }
     for (uintptr_t a : ability_) {
         float v = 0;
         const float want = full ? 1.f : 0.f;
@@ -280,7 +289,7 @@ void Senses::focus(double now, bool chord, bool key) {
     }
     if ((active_[0] || active_[1]) && loggedSpeed_ != int(full)) {
         loggedSpeed_ = int(full);
-        say("Leonida Senses: Focus at %s speed (%s)", full ? "full" : "the game's slow", fight_ ? "fight" : driving_ ? "driving" : "on foot");
+        say("Leonida Senses: Focus at %s speed (%s)", full ? "full" : "the game's slow", fight_ ? "fight" : driving_ ? "driving" : aiming ? "aiming" : "on foot");
     }
 
     // Time limit: the countdown is held where it was when Focus started, except where slow motion stays.

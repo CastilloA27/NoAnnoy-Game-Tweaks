@@ -36,7 +36,7 @@ constexpr const char* kLabels[][2] = {
     {"range", "Range (metres)"}, {"usable", "Doors and usable things"}, {"cash", "Cash"}, {"drugs", "Drugs"}, {"valuables", "Valuables"}, {"weapons", "Weapons"},
     {"dots", "Show loot on the minimap"}, {"blip_size", "Blip size"}, {"blip_colour", "Blip colour"}, {"blip_most", "Most blips at once"},
     {"markers", "Also a dot on the loot itself"},
-    {"full_speed", "No slow motion"}, {"slow_driving", "But slow while driving"}, {"no_limit", "No time limit"}, {"hold", "Hold L3 + R3 to use"}, {"sprint", "Sprint without ending it"},
+    {"full_speed", "No slow motion"}, {"slow_driving", "But slow while driving"}, {"slow_aiming", "And slow while aiming"}, {"no_limit", "No time limit"}, {"hold", "Hold L3 + R3 to use"}, {"sprint", "Sprint without ending it"},
     {"no_tint", "No grey screen"},
     {"food_keep_focus", "Drains only in combat"},
     {"food_buffs", "Buffs always on"}, {"food_no_hunger", "No hunger"},

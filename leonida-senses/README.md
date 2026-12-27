@@ -6,7 +6,7 @@ A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb
 
 **In Focus**, outside fights:
 
-- no slow motion (while driving it stays, unless you switch that off)
+- no slow motion (while driving or aiming it stays, unless you switch that off)
 - no 30-second limit
 - you can run and sprint in it, and it stays on
 - no grey screen; Focus's glow stays

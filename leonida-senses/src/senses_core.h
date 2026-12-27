@@ -33,7 +33,7 @@ struct Settings {
     bool show[kKinds] = {true, true, true, true, true};
     int range = 20;       // metres
     int brightness = 60;  // percent
-    bool fullSpeed = true, slowDriving = true, noLimit = true, hold = true, sprint = true, noTint = true;
+    bool fullSpeed = true, slowDriving = true, slowAiming = true, noLimit = true, hold = true, sprint = true, noTint = true;
 };
 
 

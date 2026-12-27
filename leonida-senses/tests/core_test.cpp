@@ -34,6 +34,7 @@ alignas(16) uint8_t effect[0x130], layers[7 * 0x38], curves[5 * 0x80];  // Focus
 uint64_t holder;
 
 struct World {
+    bool aiming = false, aimCam = false;
     bool playing = true, driving = false, cutscene = false, combat = false, fail = false;
     int attackers = 0;
     uint64_t ped = 7;
@@ -81,6 +82,8 @@ bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t) {
         case 0x93551A734004CA67ull: assert(n == 1); v = w.playing; break;
         case 0x7736AFC7CCE82124ull: assert(n == 3 && a[0] == w.ped); break;
         case 0x20D007B80AB8D37Full: case 0x6F9A64F38E2B40A7ull: case 0xAD6886E212DF34E0ull: break;
+        case 0xB41E31626C906982ull: assert(n == 1); v = w.aiming; break;
+        case 0x46F61F889670BA90ull: assert(n == 0); v = w.aimCam; break;
         case 0x5729033625EDA6F2ull: v = w.cutscene; break;
         case 0xE2DA35F466854298ull: assert(n == 5 && a[0] == w.ped); v = w.driving; break;
         case 0x9959D871B7A60E03ull: assert(n == 4); v = w.combat; break;
@@ -338,6 +341,11 @@ int main() {
         assert(speed(0) == 1 && speed(1) == 1);
         w.driving = true; run(m, .5); assert(speed(0) == 0 && speed(1) == 0);
         m.set.slowDriving = false; run(m, .5); assert(speed(1) == 1);
+        w.driving = false; run(m, 1); w.aiming = true; run(m, .1); assert(speed(0) == 0 && speed(1) == 0);
+        w.aiming = false; run(m, .1); assert(speed(1) == 1);
+        w.aimCam = true; run(m, .1); assert(speed(1) == 0);
+        m.set.slowAiming = false; run(m, .1); assert(speed(1) == 1);
+        m.set.slowAiming = true; w.aimCam = false; w.driving = true; run(m, 1); assert(speed(1) == 1);
         w.combat = true; run(m, .5); assert(speed(1) == 0);  // a fight in a car
         w.combat = w.driving = false; run(m, 4); assert(speed(1) == 1);
         m.set.fullSpeed = false; run(m, .5); assert(speed(0) == 0 && speed(1) == 0);

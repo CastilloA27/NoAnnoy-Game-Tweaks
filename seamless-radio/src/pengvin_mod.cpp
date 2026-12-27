@@ -115,6 +115,48 @@ bool putOn(uintptr_t ped, uint64_t pair) {
     return ok && t_added;
 }
 
+// Which headphones each character wore last: "model pair on" lines in the mod's data folder.
+struct Kept { uint32_t who; uint64_t pair; bool on; };
+Kept g_kept[8];
+size_t g_keptCount = 0;
+char g_keptFile[1024] = "", g_keptNext[1032];
+void loadKept() {
+    if (!g_host->data_dir.data || !g_host->data_dir.len) return;
+    const int n = std::snprintf(g_keptFile, sizeof g_keptFile, "%.*s/headphones.txt", int(g_host->data_dir.len), reinterpret_cast<const char*>(g_host->data_dir.data));
+    if (size_t(n) >= sizeof g_keptFile) {
+        g_keptFile[0] = 0;
+        return;
+    }
+    std::snprintf(g_keptNext, sizeof g_keptNext, "%s.new", g_keptFile);
+    if (FILE* f = std::fopen(g_keptFile, "r")) {
+        unsigned who, on;
+        unsigned long long pair;
+        while (g_keptCount < 8 && std::fscanf(f, "%x %llx %u", &who, &pair, &on) == 3)
+            if (who && pair) g_kept[g_keptCount++] = {who, pair, on != 0};
+        std::fclose(f);
+    }
+}
+bool recall(uint32_t who, uint64_t* pair, bool* on) {
+    for (size_t i = 0; i < g_keptCount; ++i)
+        if (g_kept[i].who == who) return *pair = g_kept[i].pair, *on = g_kept[i].on, true;
+    return false;
+}
+void remember(uint32_t who, uint64_t pair, bool on) {
+    size_t i = 0;
+    while (i < g_keptCount && g_kept[i].who != who) ++i;
+    if (i == 8) return;
+    if (i == g_keptCount) ++g_keptCount;
+    g_kept[i] = {who, pair, on};
+    if (!g_keptFile[0]) return;
+    FILE* f = std::fopen(g_keptNext, "w");
+    if (!f) return;
+    for (size_t k = 0; k < g_keptCount; ++k) std::fprintf(f, "%08x %016llx %u\n", g_kept[k].who, static_cast<unsigned long long>(g_kept[k].pair), unsigned(g_kept[k].on));
+    if (std::fclose(f) == 0) std::rename(g_keptNext, g_keptFile);
+}
+
+bool g_asked = false;
+void onPutOn(uintptr_t, pengvin_config_id_t) noexcept { __atomic_store_n(&g_asked, true, __ATOMIC_RELAXED); }
+
 void onBool(uintptr_t user, pengvin_config_id_t, bool value) noexcept { *reinterpret_cast<bool*>(user) = value; }
 
 void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
@@ -122,6 +164,8 @@ void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
     const bool had = g_mod->wearing();
     g_mod->tick(g_now, ready);
     if (ready && had && !g_mod->wearing()) tellChanges();
+    if (ready && __atomic_exchange_n(&g_asked, false, __ATOMIC_RELAXED) && !g_mod->putOnNow())
+        g_host->toast(g_host->ctx, utf8("Wear headphones once first: this puts the last pair back on"), 5000);
     const auto& s = g_mod->set;
     __atomic_store_n(&g_worn, uint64_t(s.stayOn || s.keepEars), __ATOMIC_RELAXED);
     __atomic_store_n(&g_keep, uint64_t(ready && g_mod->wearing() && (s.keepEars || g_mod->bridging())), __ATOMIC_RELAXED);
@@ -143,12 +187,15 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
         return false;
     g_host = host;
     const bool build = host->title_timestamp == kTitleTimestamp && host->title_image_size == kTitleImageSize;
-    static radio::Radio mod({callNative, readTitle, callTitle, build ? host->title_base : 0, log, putOn, reclothed});
+    static radio::Radio mod({callNative, readTitle, callTitle, build ? host->title_base : 0, log, putOn, recall, remember, reclothed});
+    loadKept();
     g_mod = &mod;
     addBool("to_car", "Earbuds to car", "Getting in, the car's radio takes over the station your earbuds were playing.", mod.set.toCar);
     addBool("to_earbuds", "Car to earbuds", "Getting out, your earbuds take over the car's station. Needs earbuds or headphones on your character.", mod.set.toEars);
     addBool("stay_on", "Headphones stay on", "Your character no longer takes headphones off in cars. The car's radio still plays.", mod.set.stayOn);
-    addBool("put_back", "Put headphones back on", "Taken off by the game (buildings, outfits, vehicles, cutscenes), they go back on outside.", mod.set.putBack);
+    addBool("put_back", "Put headphones back on", "Taken off by the game (buildings, outfits, vehicles, cutscenes) or missing from a save, they go back on outside.", mod.set.putBack);
+    const auto& c = host->config;
+    c.register_button(c.ctx, utf8("put_on"), utf8("Put headphones on now"), utf8("The last pair your character wore, even if it is gone from the inventory. They go on outside, on foot."), onPutOn, 0);
     addBool("keep_earbuds", "Keep earbuds in", "Your earbuds stay in and keep playing in cars, and the car's radio stays off.", mod.set.keepEars);
     if (build && !host->hooks.stage_entry(host->hooks.ctx, host->title_base + kHasRadio, kHasRadioHead, sizeof kHasRadioHead,
                                           beforeHasRadio, nullptr, 0, &g_keep))

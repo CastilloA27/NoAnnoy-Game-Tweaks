@@ -24,6 +24,7 @@ A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb
 **Radio**
 - Your station carries on between car and headphones.
 - Headphones stay on in cars, and go back on after a building or outfit change takes them off.
+- Your last pair is remembered between sessions. **Put headphones on now** in the settings brings it back, even if it's gone from the inventory.
 
 **Food:** buffs always on, no hunger.
 

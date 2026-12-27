@@ -12,6 +12,9 @@ struct Host {
     uintptr_t titleBase;  // 0: unknown build, everything stays off
     void (*log)(const char* text);
     bool (*putOn)(uintptr_t ped, uint64_t item) = nullptr;  // adds an item (kit | state << 32) to what the player's ped wears
+    // The headphones a character (by model) wore last, and whether they should be on; kept between sessions.
+    bool (*recall)(uint32_t who, uint64_t* pair, bool* on) = nullptr;
+    void (*remember)(uint32_t who, uint64_t pair, bool on) = nullptr;
     bool (*reclothed)() = nullptr;  // the title just put on a whole outfit, and nothing took out the headphones as such
 };
 
@@ -28,6 +31,7 @@ public:
     Settings set;
     void tick(double now, bool ready);
     bool wearing() const { return wearing_; }  // headphones or earbuds
+    bool putOnNow();  // asked for by the player: the pair worn last. False: none known
     // The headphones have to play on although the player's vehicle has a radio: its engine isn't running yet, or the
     // player is on the way out. The front end hides the radio from the title meanwhile.
     bool bridging() const { return bridging_; }
@@ -54,6 +58,8 @@ private:
     void work(Handover& h, uintptr_t entity, const uint64_t handle[2], bool mayPlay, double now, const char* where);
     void headphones(double now, bool shown);
     uint64_t whichPair();
+    void keep(uint64_t pair, bool on);
+    void tellOwned();
     void onlyOne(uintptr_t carAt, uintptr_t pedAt, double now);
     void forget();
     void say(const char* fmt, ...);
@@ -67,7 +73,11 @@ private:
     uint64_t ped_[2] = {0, 0};
     uint64_t pair_ = 0;  // the headphones last worn
     bool worn_ = false, lost_ = false, inside_ = false;
-    int tries_ = 0;
+    bool meant_ = false;    // they were on last time, and not taken off by the player
+    bool again_ = false;    // look again at what is worn
+    bool asked_ = false;    // by the player, now
+    uint32_t who_ = 0;
+    int tries_ = 0, quick_ = 0;  // quick_: times in a row they went right after they were put back on
     double tryAt_ = 0, lookAt_ = 0, insideAt_ = -1e9, startAt_ = -1, tickAt_ = -1e9;
     double usedAt_ = -100, backAt_ = -100;  // last in a vehicle; headphones last put back on
     Heard ears_, car_;

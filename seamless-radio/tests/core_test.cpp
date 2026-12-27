@@ -22,6 +22,7 @@ constexpr uint32_t kHash[4] = {0xF3992334, 0x5869FB39, 0x48548C26, 0x077E9145}; 
 enum { EARS, CAR };
 
 constexpr uint64_t kPair = 0x44E21C90ABCD1234ull;
+struct { uint64_t pair; bool on; int writes; } kept;
 struct World {
     bool playing = true, cutscene = false, wearing = true, usingCar = false, seated = false, carRadio = true;
     bool inside = false, untagged = false, refuses = false;
@@ -51,6 +52,10 @@ bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t) {
         case 0xD33613CFE552CF8Aull: assert(n == 2 && a[0] == 9); v[0] = w.engine; break;
         case 0x31B01D2DA84EFE7Bull: assert(n == 3 && a[2] == 1); { const int e = a[0] == 9 ? CAR : EARS; ++w.ons[e]; if (!w.stuck) on(e) = 1; } break;
         case 0xE762788D92177600ull: assert(n == 3 && (a[0] == 9 || a[0] == 7)); ++w.offs; on(a[0] == 9 ? CAR : EARS) = 0; break;
+        case 0x6DEF2C9A2589560Cull: assert(n == 2 && a[0] == 7); v[0] = 0x72B3FF4; break;
+        case 0x5C09919CEC2DCB5Dull: assert(n == 2 && a[0] == 7); v[0] = 3; break;
+        case 0x966C9177B27F5C85ull: assert(n == 1 && a[0] == 3); v[0] = 1; break;
+        case 0x0368842118780FA2ull: assert(n == 3 && a[0] == 3 && a[1] == 0xABCD1234); v[0] = w.wearing; break;
         case 0xA89B909E4BE89767ull: assert(n == 2 && a[0] == 7); v[0] = w.inside ? 0x1234 : 0; break;
         case 0xF3C87E2F9F2FF6B1ull: assert(n == 0); ++w.sets; w.untagged = false; v[0] = 0x780042; break;
         case 0x8D7FC24751107432ull: assert(n == 1 && a[0] == 0x780042); --w.sets; break;
@@ -104,7 +109,9 @@ bool putOn(uintptr_t p, uint64_t item) {
     return !w.refuses;
 }
 bool reclothed() { return w.clothes; }
-Host host() { return {call, readMem, win64, addr(img), say, putOn, reclothed}; }
+bool recall(uint32_t who, uint64_t* pair, bool* on) { assert(who == 0x72B3FF4); *pair = kept.pair, *on = kept.on; return kept.pair; }
+void remember(uint32_t who, uint64_t pair, bool on) { assert(who == 0x72B3FF4 && pair == kPair); kept.pair = pair, kept.on = on, ++kept.writes; }
+Host host() { return {call, readMem, win64, addr(img), say, putOn, recall, remember, reclothed}; }
 void run(Radio& r, double s, bool ready = true) { for (double e = now + s; now < e; now += 1.0 / 30) r.tick(now, ready); }
 
 void head(uintptr_t rva, std::initializer_list<int> b) { size_t i = 0; for (int v : b) img[rva + i++] = uint8_t(v); }
@@ -128,7 +135,7 @@ void setup() {
         at<uint32_t>(settings[i], 8) = kHash[i];
     }
 }
-void reset() { w = {}; tune(EARS, 0); on(EARS) = 1; tune(CAR, 1); on(CAR) = 0; }
+void reset() { w = {}; kept = {}; tune(EARS, 0); on(EARS) = 1; tune(CAR, 1); on(CAR) = 0; }
 
 // The title's part: the earbuds come out at the door and go back in once outside.
 void getIn(Radio& r) {
@@ -263,8 +270,28 @@ int main() {
         assert(w.puts == (how ? 0 : 1));
         w.usingCar = w.seated = false; run(r, 8);
         assert(w.puts == 1 && w.wearing);
-        w.clothes = true; w.wearing = false; run(r, 60); assert(w.puts == 1 && !w.wearing);
-        w.wearing = true; run(r, 30); w.wearing = false; run(r, 10); assert(w.puts == 2 && w.wearing);  // later, the game's doing again
+        w.clothes = true; w.wearing = false; run(r, 5); assert(w.puts == 2 && w.wearing && kept.on);  // twice in a row: still the game
+        w.wearing = false; run(r, 60); assert(w.puts == 2 && !w.wearing && !kept.on);
+        w.wearing = true; run(r, 30); w.wearing = false; run(r, 10); assert(w.puts == 3 && w.wearing);  // later, the game's doing again
+    }
+    for (int how = 0; how < 6; ++how) {  // remembered from the last session: back on if they were on; the button puts them on in any case
+        reset(); w.wearing = false;
+        kept = {how == 5 ? 0 : kPair, how < 3, 0};
+        w.inside = how == 1;
+        Radio r(host());
+        r.set.putBack = how != 2;
+        run(r, 60);
+        assert(w.puts == (how == 0) && w.wearing == (how == 0) && !w.sets);
+        if (how == 1) w.inside = false, run(r, 5), assert(w.wearing);
+        if (how == 3) w.wearing = true, run(r, 1), assert(kept.on && kept.writes == 1), run(r, 60), assert(kept.writes == 1);
+        if (how == 2 || how == 4) assert(r.putOnNow()), run(r, 2), assert(w.wearing && w.puts == 1 && kept.on);
+        if (how == 5) assert(!r.putOnNow()), run(r, 5), assert(!w.puts);
+    }
+    {   // refused by the title: given up, but not forgotten
+        reset(); w.wearing = false; w.refuses = true; kept = {kPair, true, 0};
+        Radio r(host());
+        run(r, 60); assert(w.puts == 3 && kept.on && !kept.writes);
+        w.refuses = false; assert(r.putOnNow()); run(r, 2); assert(w.wearing);
     }
     {   // never both: the car's radio on before its engine counts as ready, and earbuds the title forgot are switched off
         reset(); w.engine = false;

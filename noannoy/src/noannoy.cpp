@@ -89,6 +89,12 @@ pengvin_config_id_t regChoice(uintptr_t ctx, pengvin_utf8_t key, pengvin_utf8_t 
     return g_real->config.register_choice(ctx, k.text, labelFor(k.text, label), text, options, n, def, fn, user);
 }
 
+pengvin_config_id_t regButton(uintptr_t ctx, pengvin_utf8_t key, pengvin_utf8_t label, pengvin_utf8_t text, pengvin_config_button_fn fn, uintptr_t user) {
+    const Joined k(g_part->key, key);
+    heading(k.text);
+    return g_real->config.register_button(ctx, k.text, labelFor(k.text, label), text, fn, user);
+}
+
 void onTick(uintptr_t, uint32_t frame, double dt, bool ready) noexcept {
     for (const auto& p : g_parts)
         if (p.tick) p.tick(p.user, frame, dt, ready);
@@ -109,6 +115,7 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     g_host.config.register_bool = regBool;
     g_host.config.register_int = regInt;
     g_host.config.register_choice = regChoice;
+    g_host.config.register_button = regButton;
     for (size_t i = 0; i < kCount; ++i) {
         g_part = &kParts[i];
         g_parts[i] = {};

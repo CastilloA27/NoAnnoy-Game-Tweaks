@@ -24,6 +24,10 @@ constexpr uint64_t RELEASE_OUTFIT_COLLECTION = 0x8D7FC24751107432ull;     // [1]
 constexpr uint64_t COPY_PED_OUTFIT_TO_COLLECTION = 0xB50C7619AE6B8700ull; // [3] ped, handle -> BOOL
 constexpr uint64_t GET_ELEMENTS_OF_OUTFIT = 0x279EBA5C6B88DD2Full;        // [3] handle, array[3]*, all -> BOOL
 constexpr uint64_t REMOVE_ITEMS_WITH_TAG = 0xE046A2B252AF148Full;         // [2] handle, tag -> BOOL
+constexpr uint64_t GET_ENTITY_MODEL = 0x6DEF2C9A2589560Cull;              // [2] entity -> Hash
+constexpr uint64_t GET_INVENTORY_ID_FROM_PED = 0x5C09919CEC2DCB5Dull;     // [2] ped -> id
+constexpr uint64_t IS_INVENTORY_VALID = 0x966C9177B27F5C85ull;            // [1] id -> BOOL
+constexpr uint64_t GET_ITEM_QUANTITY = 0x0368842118780FA2ull;             // [3] id, item, BOOL -> int
 constexpr uint32_t kHeadphones = 0xBCC9A791;                              // their tag
 constexpr uint64_t TURN_ENTITY_RADIO_ON = 0x31B01D2DA84EFE7Bull;          // [3] entity, BOOL -> BOOL
 constexpr uint64_t TURN_ENTITY_RADIO_OFF = 0xE762788D92177600ull;         // [3] entity, BOOL -> BOOL
@@ -219,6 +223,27 @@ uint64_t Radio::whichPair() {
     return found;
 }
 
+void Radio::keep(uint64_t pair, bool on) {
+    if (pair == pair_ && on == meant_) return;
+    pair_ = pair, meant_ = on;
+    if (h_.remember && who_ && pair_) h_.remember(who_, pair_, meant_);
+}
+
+// For the log: does the title still count the pair among what the character owns?
+void Radio::tellOwned() {
+    const uint64_t inventory = uint32_t(native(GET_INVENTORY_ID_FROM_PED, ped_, 2));
+    if (!pair_ || !flag(IS_INVENTORY_VALID, &inventory, 1)) return;
+    const uint64_t a[3] = {inventory, uint32_t(pair_), 0};
+    say("Seamless Radio: headphones %08X: %d in the inventory", uint32_t(pair_), int(int32_t(native(GET_ITEM_QUANTITY, a, 3))));
+}
+
+bool Radio::putOnNow() {
+    if (wearing_) return true;
+    if (!pair_) return false;
+    lost_ = asked_ = true, tries_ = 0, tryAt_ = 0;
+    return true;
+}
+
 // Headphones that a building, a loaded save, a cutscene or a skipped ride took off go back on outside. Taken off
 // outdoors, in play, it was the player.
 void Radio::headphones(double now, bool shown) {
@@ -228,33 +253,43 @@ void Radio::headphones(double now, bool shown) {
     if (now >= lookAt_) {
         lookAt_ = now + .5;
         const bool in = native(GET_INTERIOR_FROM_ENTITY, ped_, 2) & 0xFFFFFFFF;
-        if (in && !inside_ && wearing_) pair_ = 0;  // look again at what is worn
+        if (in && !inside_ && wearing_) again_ = true;  // look again at what is worn
         inside_ = in;
     }
     if (inside_) insideAt_ = now;
     if (wasUsing_) usedAt_ = now;
     if (wearing_) {
         if (lost_ && tries_) backAt_ = now, say("Seamless Radio: headphones are back on");
-        if (!worn_ || (!pair_ && now >= tryAt_)) {
-            if (const uint64_t p = whichPair()) pair_ = p;
+        if (!worn_ || (again_ && now >= tryAt_)) {
+            const uint64_t p = whichPair();
+            again_ = !p;
+            keep(p ? p : pair_, true);
             tryAt_ = now + 5;
+            if (!worn_) tellOwned();
         }
-        worn_ = true, lost_ = false, tries_ = 0;
+        worn_ = true, lost_ = asked_ = false, tries_ = 0;
         return;
     }
     if (worn_) {
         worn_ = false;
         const char* why = cut ? "while the game had the player" : now - insideAt_ < 5 ? "in a building" : now - startAt_ < 30 ? "after loading" : nullptr;
-        // Off again right after they were put back on is the player's answer.
-        if (!why && now - backAt_ > 20) why = now - usedAt_ < 5 ? "in a vehicle" : h_.reclothed && h_.reclothed() ? "by a change of clothes" : nullptr;
+        // The title can change clothes twice in a row. Off again a third time is the player's answer.
+        quick_ = now - backAt_ > 20 ? 0 : quick_ + 1;
+        if (!why && quick_ < 2) why = now - usedAt_ < 5 ? "in a vehicle" : h_.reclothed && h_.reclothed() ? "by a change of clothes" : nullptr;
         lost_ = pair_ && why;
+        keep(pair_, why != nullptr);
         tries_ = 0, tryAt_ = now + 1.5;
+        tellOwned();
         if (lost_) say("Seamless Radio: headphones taken off %s", why);
     }
-    if (!lost_ || !set.putBack || !h_.putOn || inside_ || !shown || wasUsing_ || now < tryAt_) return;
+    if (meant_ && pair_ && !lost_ && now - startAt_ > 5 && set.putBack) {  // a save made while they were off
+        lost_ = true, tries_ = 0;
+        say("Seamless Radio: headphones were on last time");
+    }
+    if (!lost_ || !(set.putBack || asked_) || !h_.putOn || inside_ || !shown || wasUsing_ || now < tryAt_) return;
     if (tries_ == 3) {
         say("Seamless Radio: the headphones won't go back on: left off");
-        lost_ = false;
+        lost_ = asked_ = meant_ = false;  // for now: what is remembered stays
         return;
     }
     ++tries_;
@@ -292,8 +327,10 @@ void Radio::tick(double now, bool ready) {
     if (ped[0] != ped_[0] || ped[1] != ped_[1]) {
         forget();
         ride_ = {}, passenger_ = cut_ = false, outAt_ = -1;
-        pair_ = 0, worn_ = lost_ = inside_ = false, tries_ = 0, startAt_ = -1;
+        pair_ = 0, worn_ = lost_ = inside_ = meant_ = asked_ = again_ = false, tries_ = 0, startAt_ = -1;
         ped_[0] = ped[0], ped_[1] = ped[1];
+        who_ = ped[0] ? uint32_t(native(GET_ENTITY_MODEL, ped_, 2)) : 0;
+        if (who_ && h_.recall && !h_.recall(who_, &pair_, &meant_)) pair_ = 0, meant_ = false;
     }
     const uint64_t player = uint32_t(native(GET_PLAYER_INDEX));
     if (!ped[0] || !flag(IS_PLAYER_PLAYING, &player, 1) || flag(IS_CUTSCENE_PLAYING) ||

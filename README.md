@@ -6,12 +6,12 @@
 
 ![In game with NoAnnoy](noannoy/images/screenshot.jpg)
 
-| Part | What it does | Separate download |
-| --- | --- | --- |
-| [Leonida Senses](leonida-senses) | Highlights loot, and Focus without slow motion or a time limit | No |
-| [Seamless Radio](seamless-radio) | Music carries on between car and headphones | No |
-| [Well Fed](well-fed) | Food buffs always on, no hunger | Yes |
-| [No Raid Cops](no-raid-cops) | No police in gang hideout raids | Yes |
+| Part | What it does |
+| --- | --- |
+| [Leonida Senses](leonida-senses) | Highlights loot, and Focus without slow motion or a time limit |
+| [Seamless Radio](seamless-radio) | Music carries on between car and headphones |
+| [Well Fed](well-fed) | Food buffs always on, no hunger |
+| [No Raid Cops](no-raid-cops) | No police in gang hideout raids |
 
 ## Install
 

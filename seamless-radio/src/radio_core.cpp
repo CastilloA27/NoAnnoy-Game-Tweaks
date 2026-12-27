@@ -15,6 +15,7 @@ constexpr uint64_t IS_CUTSCENE_PLAYING = 0x5729033625EDA6F2ull;           // [0]
 constexpr uint64_t IS_PLAYER_SWITCH_IN_PROGRESS = 0xAD6886E212DF34E0ull;  // [0] -> BOOL
 constexpr uint64_t GET_VEHICLE_PED_IS_USING = 0xE5D157829F6B52FEull;      // [3] ped, BOOL -> Vehicle, from opening the door
 constexpr uint64_t IS_PED_SITTING_IN_ANY_VEHICLE = 0x124601077D955A79ull; // [2] ped -> BOOL
+constexpr uint64_t GET_IS_VEHICLE_ENGINE_RUNNING = 0xD33613CFE552CF8Aull; // [2] vehicle -> BOOL
 constexpr uint64_t TURN_ENTITY_RADIO_ON = 0x31B01D2DA84EFE7Bull;          // [3] entity, BOOL -> BOOL
 constexpr uint64_t TURN_ENTITY_RADIO_OFF = 0xE762788D92177600ull;         // [3] entity, BOOL -> BOOL
 
@@ -134,7 +135,7 @@ bool Radio::retune(uintptr_t entity, uintptr_t emitter, uintptr_t station) {
 void Radio::forget() {
     ears_ = car_ = {};
     toCar_ = toEars_ = {};
-    wasUsing_ = wasSeated_ = wearing_ = false;
+    wasUsing_ = wasSeated_ = wasRunning_ = wearing_ = bridging_ = false;
 }
 
 void Radio::begin(Handover& h, const Heard& what, double now, const char* where) {
@@ -204,8 +205,14 @@ void Radio::tick(double now, bool ready) {
     h_.read(h_.titleBase + kPlayerPed, &pedAt, 8);
     if (using_) h_.read(h_.titleBase + kPlayerVehicle, &carAt, 8);
     bool ok = true;
-    const bool hasRadio = carAt && (win64(kHasRadio.rva, &carAt, 1, ok) & 0xFF);
     wearing_ = win64(kWearing.rva, nullptr, 0, ok) & 0xFF;
+    // Asked with a stand-in for the vehicle, of which the title only reads the id: the front end's own answer is for the
+    // real one.
+    alignas(16) uint8_t standIn[0xA0] = {};
+    const uint64_t asked = reinterpret_cast<uintptr_t>(standIn);
+    const bool hasRadio = carAt && h_.read(uintptr_t(carAt) + 0x9C, standIn + 0x9C, 4) && (win64(kHasRadio.rva, &asked, 1, ok) & 0xFF) &&
+                          !(set.keepEars && wearing_);
+    const bool running = seated && flag(GET_IS_VEHICLE_ENGINE_RUNNING, car, 2);
     if (engine_ != 1) return forget();
     const int state = using_ | seated << 1 | hasRadio << 2 | wearing_ << 3;
     if (state != state_) {
@@ -247,8 +254,14 @@ void Radio::tick(double now, bool ready) {
 
     if (toCar_.active) {
         if (seated && !hasRadio) toCar_ = {};  // a bicycle, or the earbuds staying in: nothing changes hands
-        else if (hasRadio) work(toCar_, uintptr_t(carAt), car, seated, now, "the car");
+        else if (hasRadio) {
+            if (running && !wasRunning_) toCar_.next = now;  // now, not at the next try
+            if (wearing_ && !running) toCar_.since = now;  // the headphones play on for as long as it takes
+            work(toCar_, uintptr_t(carAt), car, seated && (running || !wearing_), now, "the car");
+        }
     }
+    wasRunning_ = running;
+    bridging_ = wearing_ && ((toCar_.active && hasRadio && !running) || (toEars_.active && using_ && !seated));
     if (toEars_.active && wearing_) work(toEars_, uintptr_t(pedAt), ped, true, now, "the earbuds");
     else if (toEars_.active && now - toEars_.since > kGiveUp) toEars_ = {};  // no earbuds on
 }

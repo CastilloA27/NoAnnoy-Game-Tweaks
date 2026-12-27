@@ -2,7 +2,7 @@
 
 A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b) mod that keeps your music going when you get in and out of a car.
 
-- **Getting in:** the car's radio takes over the station your earbuds were playing, tuned while you are still opening the door.
+- **Getting in:** the car's radio takes over the station your earbuds were playing, tuned while you are still opening the door. The headphones play on until the engine runs, so there is no gap.
 - **Getting out:** your earbuds take over the car's station.
 - Cars and earbuds share the game's broadcast, so the song goes on where it was.
 - **Headphones stay on:** your character no longer takes them off in cars.

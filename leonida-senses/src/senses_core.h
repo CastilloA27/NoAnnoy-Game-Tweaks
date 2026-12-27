@@ -49,7 +49,7 @@ public:
     int marks(Mark* out, int cap) const;  // the last tick's
     bool scene = false;  // the front end can draw them into the scene; if not, there is only the sweep
 
-    bool sprintButton = false;  // down now
+    bool sprintButton = false;  // down now, or moving: about to
     bool focusButton = false;   // any of the title's own Focus buttons is down
 
     static constexpr int kMaxTargets = 48, kMaxObjects = 512, kMaxMarks = 64;
@@ -73,6 +73,7 @@ private:
     void poll(double now);
     bool abilities();
     void focus(double now, bool chord, bool key);
+    void tint();
     void scan(double now);
     void offer(const Entity& e, Kind kind, float range);
     void outline(Target& t, bool on);
@@ -93,9 +94,7 @@ private:
     bool active_[2] = {false, false};
     float limit_ = 0;  // the countdown's full value, learnt while Focus is off
     bool chordWas_ = false, keyWas_ = false, startedByChord_ = false, startedByKey_ = false;
-    double chordSince_ = 0, sprintAt_ = -1e9, tookAt_ = -1e9;
-    bool untinted_ = false;
-    float fov_ = 0;
+    double chordSince_ = 0, sprintAt_ = -1e9;
     bool drawing_ = false;
     float titleColour_[4] = {}, colour_[3] = {};
     Target targets_[kMaxTargets];

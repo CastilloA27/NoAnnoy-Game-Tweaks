@@ -25,6 +25,9 @@ public:
     Settings set;
     void tick(double now, bool ready);
     bool wearing() const { return wearing_; }  // headphones or earbuds
+    // The headphones have to play on although the player's vehicle has a radio: its engine isn't running yet, or the
+    // player is on the way out. The front end hides the radio from the title meanwhile.
+    bool bridging() const { return bridging_; }
 
     static constexpr double kFresh = 4.0;    // what was playing this long ago still counts as playing at the door
     static constexpr double kSwitchedOff = 1.5;  // silent this long: the player turned it off, so nothing is carried
@@ -53,7 +56,8 @@ private:
     int engine_ = -1;
     unsigned faults_ = 0;
     int state_ = -1;
-    bool wearing_ = false, wasUsing_ = false, wasSeated_ = false;
+    bool bridging_ = false;
+    bool wearing_ = false, wasUsing_ = false, wasSeated_ = false, wasRunning_ = false;
     uint64_t ped_[2] = {0, 0};
     Heard ears_, car_;
     Handover toCar_, toEars_;

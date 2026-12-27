@@ -17,12 +17,13 @@ template <class T> T& at(uint8_t* p, size_t off) { return *reinterpret_cast<T*>(
 uint64_t addr(const void* p) { return reinterpret_cast<uintptr_t>(p); }
 
 alignas(16) uint8_t manager[0x900], stations[4][0x400], settings[4][0x10], emitters[2][0x400];  // emitters: ears, car
-uint8_t ped[0x40], car[0x40];
+uint8_t ped[0xC0], car[0xC0];
 constexpr uint32_t kHash[4] = {0xF3992334, 0x5869FB39, 0x48548C26, 0x077E9145};  // two real ones, none, off
 enum { EARS, CAR };
 
 struct World {
     bool playing = true, cutscene = false, wearing = true, usingCar = false, seated = false, carRadio = true;
+    bool engine = true;
     bool routed = false, fail = false, stuck = false;
     int tunes[2] = {0, 0}, ons[2] = {0, 0}, offs = 0;
 } w;
@@ -41,6 +42,7 @@ bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t) {
         case 0x5729033625EDA6F2ull: v[0] = w.cutscene; break;
         case 0xE5D157829F6B52FEull: assert(n == 3 && a[0] == 7); v[0] = w.usingCar ? 9 : 0; v[1] = 0x1FFFF; break;
         case 0x124601077D955A79ull: assert(n == 2); v[0] = w.seated; break;
+        case 0xD33613CFE552CF8Aull: assert(n == 2 && a[0] == 9); v[0] = w.engine; break;
         case 0x31B01D2DA84EFE7Bull: assert(n == 3 && a[2] == 1); { const int e = a[0] == 9 ? CAR : EARS; ++w.ons[e]; if (!w.stuck) on(e) = 1; } break;
         case 0xE762788D92177600ull: assert(n == 3 && a[0] == 9); ++w.offs; on(CAR) = 0; break;
         default: assert(!"unexpected native");
@@ -60,7 +62,7 @@ bool win64(uintptr_t f, const uint64_t* a, size_t n, uint64_t* rax) {
     };
     static int route = 0;
     switch (f - addr(img)) {
-        case 0x5123680: assert(a[0] == addr(car)); *rax = 0x100 | w.carRadio; break;
+        case 0x5123680: assert(a[0] != addr(car) && at<uint32_t>(reinterpret_cast<uint8_t*>(a[0]), 0x9C) == 0x40007); *rax = 0x100 | w.carRadio; break;  // never the vehicle itself: that answer may be hooked
         case 0x43DD7F0: assert(n == 0); *rax = 0x100 | w.wearing; break;
         case 0x19770A0: assert(a[1] == 8 && a[2] == 0); *reinterpret_cast<uint32_t*>(a[0]) = 0x77; break;
         case 0x1977810: assert(a[1] % 16 == 0); route = a[0] == addr(car) ? CAR : EARS; *rax = 0x100 | w.routed; break;
@@ -85,6 +87,7 @@ void setup() {
     head(0x246FB50, {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC});
     head(0x183B4C0, {0x48, 0x85, 0xC9, 0x74, 0x3F, 0x0F, 0xB6, 0x41, 0x30, 0x49, 0x89, 0xC8});
     head(0x173BD90, {0x48, 0x83, 0xEC, 0x38, 0x4C, 0x8B, 0x4A, 0x10, 0x48, 0x8D, 0x44, 0x24});
+    at<uint32_t>(car, 0x9C) = 0x40007;
     at<uint64_t>(img, 0xAB56E38) = addr(ped);
     at<uint64_t>(img, 0xAB760C8) = addr(car);  // the last car used, also on foot
     at<uint64_t>(img, 0xAB5CDF8) = addr(manager);
@@ -173,6 +176,20 @@ int main() {
         assert(on(CAR));
         run(r, 4); on(CAR) = 0; run(r, 2);  // later it is the player's doing
         assert(!on(CAR));
+    }
+    {   // no silence on the way in: the headphones play on until the engine runs, however long that takes
+        reset(); w.engine = false;
+        Radio r(host());
+        run(r, 1); assert(!r.bridging());
+        w.usingCar = true; run(r, .8); assert(r.bridging() && tuned(CAR) == 0);
+        w.seated = true; run(r, 30); assert(r.bridging() && !on(CAR) && on(EARS));
+        w.engine = true; run(r, .05); assert(!r.bridging() && on(CAR));
+        on(EARS) = 0; run(r, 5); assert(!r.bridging());
+        w.seated = false; run(r, .05); assert(r.bridging() && on(EARS));  // and on the way out, from the door
+        w.usingCar = false; run(r, 1); assert(!r.bridging());
+        reset(); w.engine = false; w.wearing = false; on(EARS) = 0;
+        Radio bare(host());
+        run(bare, 1); w.usingCar = w.seated = true; run(bare, 1); assert(!bare.bridging());
     }
     {   // a car that won't take it is left alone after a while
         reset(); w.stuck = true;

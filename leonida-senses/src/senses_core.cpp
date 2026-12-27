@@ -24,8 +24,6 @@ constexpr uint64_t kCombatFilters[2] = {0, 1u << 29};                     // the
 constexpr uint64_t SPECIAL_ABILITY_ACTIVATE = 0xD4EA5753445EBFF9ull;      // [3] ped, slot
 constexpr uint64_t SPECIAL_ABILITY_DEACTIVATE = 0x10FE878A519C8447ull;    // [4] ped, slot, BOOL
 constexpr uint64_t IS_PED_SPRINTING = 0xD3F03E97A81BA832ull;              // [2] ped -> BOOL
-constexpr uint64_t SET_ANIMPOSTFX_STRENGTH = 0xA4D48DB9354B22D2ull;       // [2] effect, float
-constexpr uint64_t GET_FINAL_RENDERED_CAM_FOV = 0xE1AF7095FB508868ull;    // [0] -> float
 constexpr uint64_t BLIP_ADD_FOR_COORDS = 0x09692FFDAAB262ACull;           // [3] style, Vector3 -> Blip
 constexpr uint64_t BLIP_ADD_MODIFIER = 0x40E921D099D2C9B5ull;             // [2] blip, style
 constexpr uint64_t SET_BLIP_SCALE = 0x84D05DA82C78BBE9ull;                // [2] blip, float
@@ -47,13 +45,14 @@ static_assert(blipStyle("blip_style_debug_pink") == 0x9A7FB0BFu, "the hash");
 struct Fn { uintptr_t rva; uint8_t head[12]; };
 constexpr Fn kHighlight = {0xD0F070, {0x84, 0xD2, 0x75, 0x0F, 0xC5, 0xF0, 0x57, 0xC9, 0x41, 0xB8, 0xFF, 0xFF}};    // (entity, on, priority): a sweep of light over it
 constexpr Fn kGlowColour = {0x35D52D0, {0xC5, 0xF8, 0x28, 0x01, 0xC5, 0xF8, 0x29, 0x05, 0x04, 0xDF, 0x57, 0x03}};   // (const float[4]): one for all of them
+constexpr Fn kFindEffect = {0x28DFD70, {0x85, 0xC9, 0x74, 0x76, 0x44, 0x8B, 0x05, 0xAD, 0x63, 0x29, 0x08, 0x45}};    // (hash) -> its definition's holder
 constexpr Fn kLootClass = {0x51D0BC0, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x48, 0x48, 0x85, 0xC9}};    // (object) -> class
 constexpr Fn kQuery = {0x2672220, {0x56, 0x48, 0x81, 0xEC, 0xC0, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x94, 0x24}};
 constexpr Fn kPedFromHandle = {0x526E340, {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x86, 0x8F, 0x1C, 0xFB, 0x48, 0x85}}; // (&Ped) -> CPed*
 constexpr Fn kAbilityComp = {0x1248370, {0x48, 0x85, 0xC9, 0x74, 0x0B, 0x8B, 0x89, 0x9C, 0x00, 0x00, 0x00, 0xE9}};  // (CPed*) -> comp
 constexpr Fn kAttachedTo = {0x4DE6230, {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x17, 0x00, 0x00, 0x00, 0x48, 0x85, 0xC0}};  // (entity id) -> parent
 constexpr Fn kSpeed = {0xC4AB10, {0x56, 0x57, 0x48, 0x83, 0xEC, 0x38, 0xC5, 0xF8, 0x29, 0x74, 0x24, 0x20}};         // reads kSpeedAt
-constexpr Fn kAll[] = {kHighlight, kGlowColour, kLootClass, kQuery, kPedFromHandle,
+constexpr Fn kAll[] = {kHighlight, kGlowColour, kFindEffect, kLootClass, kQuery, kPedFromHandle,
                        kAbilityComp, kAttachedTo, kSpeed};
 
 constexpr uintptr_t kGlowColourAt = 0x6B531E0; // what kGlowColour sets
@@ -64,7 +63,6 @@ constexpr uint32_t kNoSlot = 0x1FFFF;
 // Ability object: vtable, then
 constexpr uintptr_t kSpeedOverride = 0x78;     // a time scale above 0 replaces the ability's own
 constexpr uintptr_t kActiveFlags = 0xA9, kCountdown = 0xC4;
-constexpr uintptr_t kEffect = 0xD0;            // the screen effect it plays: grey, with Focus's own glow
 constexpr uintptr_t kAbilityVtable[2] = {0x62F8CA0, 0x62F94E0};  // slot 0: aiming Focus, slot 1: exploring and driving
 
 constexpr uintptr_t kModel = 0x20, kMatrix = 0x40;            // of an entity: its model, its axes (three float[4])
@@ -211,6 +209,7 @@ void Senses::tick(double now, bool ready, bool chord, bool key) {
     if (now >= nextPoll_) {
         nextPoll_ = now + kPoll;
         poll(now);
+        tint();
     }
     Entity self;
     if (!playing_ || !entityAt(pedAt_, self)) return clear(true);
@@ -228,6 +227,35 @@ void Senses::tick(double now, bool ready, bool chord, bool key) {
 
 // ---- Focus
 
+// Exploring Focus's screen effect: layers for its glow, and two for the grey, each faded in and out by curves. Without
+// the grey, those two layers' curves lead nowhere, on the way in, during and on the way out.
+constexpr uint32_t kFocusEffect = 0x0CCBB65B, kLayers = 7, kGreyLayer = 2;  // and the one after it
+constexpr uintptr_t kLayerCount = 0x28, kLayerList = 0x30, kLayerSize = 0x38, kCurveCount = 0x118, kCurveList = 0x120, kCurveSize = 0x80;
+constexpr uintptr_t kLayerType = 0x08, kCurveTo = 0x24, kCurveLayer = 0x68;
+void Senses::tint() {
+    const uint64_t hash = kFocusEffect;
+    bool ok = true;
+    const uint64_t holder = win64(kFindEffect.rva, &hash, 1, ok);
+    uint64_t def = 0, layers = 0, curves = 0;
+    uint32_t id = 0, count = 0, most = 0, type[2] = {0, 0};
+    if (!ok || !holder || !h_.read(uintptr_t(holder), &def, 8) || !def || !h_.read(uintptr_t(def), &id, 4) || id != kFocusEffect ||
+        !h_.read(uintptr_t(def) + kLayerCount, &count, 4) || count != kLayers || !h_.read(uintptr_t(def) + kLayerList, &layers, 8) || !layers ||
+        !h_.read(uintptr_t(layers) + kGreyLayer * kLayerSize + kLayerType, &type[0], 4) || type[0] != 1 ||
+        !h_.read(uintptr_t(layers) + (kGreyLayer + 1) * kLayerSize + kLayerType, &type[1], 4) || type[1] != 2 ||
+        !h_.read(uintptr_t(def) + kCurveCount, &most, 4) || most > 32 || !h_.read(uintptr_t(def) + kCurveList, &curves, 8) || !curves)
+        return;
+    const float want = set.noTint ? 0.f : 1.f;
+    for (uint32_t i = 0; i < most; ++i) {
+        const uintptr_t c = uintptr_t(curves) + i * kCurveSize;
+        uint32_t layer = 0;
+        float to = 0;
+        if (!h_.read(c + kCurveLayer, &layer, 4) || (layer != kGreyLayer && layer != kGreyLayer + 1) || !h_.read(c + kCurveTo, &to, 4) ||
+            to == want || (to != 0.f && to != 1.f))
+            continue;
+        h_.write(c + kCurveTo, &want, 4);
+    }
+}
+
 void Senses::focus(double now, bool chord, bool key) {
     const bool was = active_[1];
     for (int s = 0; s < 2; ++s) {
@@ -241,26 +269,6 @@ void Senses::focus(double now, bool chord, bool key) {
     if (active_[1] && (sprintButton || flag(IS_PED_SPRINTING, ped, 2))) sprintAt_ = now;
     if (h_.keepFocus)
         __atomic_store_n(h_.keepFocus, uint64_t(set.sprint && active_[1] && now - sprintAt_ < .5 && !chord && !key && !focusButton && !driving_ && !cutscene_), __ATOMIC_RELAXED);
-
-    // The grey. The effect is the title's to start and stop.
-    uint32_t effect = 0;
-    if (active_[1] && (set.noTint || untinted_) && h_.read(ability_[1] + kEffect, &effect, 4) && effect) {
-        const uint64_t a[2] = {effect, bits(set.noTint ? 0.f : 1.f)};
-        h_.call(SET_ANIMPOSTFX_STRENGTH, a, 2, nullptr, 0);
-        untinted_ = set.noTint;
-    }
-    if (!active_[1]) untinted_ = false;
-
-    // For the log: how far Focus zooms.
-    const uint32_t raw = uint32_t(native(GET_FINAL_RENDERED_CAM_FOV));
-    float fov;
-    std::memcpy(&fov, &raw, 4);
-    if (active_[1] && !was) tookAt_ = now;
-    if (!active_[1]) fov_ = fov;
-    else if (now - tookAt_ > 1 && fov_ > 0) {
-        say("Leonida Senses: field of view %.1f before Focus, %.1f in it", double(fov_), double(fov));
-        fov_ = 0;
-    }
 
     // Speed. 0 is the title's own value: no override. Anything else but our 1 belongs to someone else.
     const bool full = set.fullSpeed && !fight_ && !(driving_ && set.slowDriving);

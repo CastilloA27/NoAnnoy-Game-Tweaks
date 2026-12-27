@@ -56,20 +56,19 @@ int main(int argc, char** argv) {
     host.actions_ext.is_down = [](uintptr_t, pengvin_action_id_t) { return false; };
     host.input.pad_state = [](uint32_t slot, pengvin_pad_t* p) { p->buttons = PENGVIN_PAD_ALL_BUTTONS; return slot == 0; };
     host.hooks.stage_entry = [](uintptr_t, uintptr_t a, const uint8_t* e, size_t n, pengvin_hook_callback_fn before, pengvin_hook_callback_fn after, uintptr_t, const uint64_t* g) {
-        assert(a == 0x1427FB790 && n == 12 && e[0] == 0x56 && before && !after && g && !*g);
+        assert(a == 0x1427FB790 && n == 7 && e[0] == 0x56 && e[3] == 0x48 && e[6] == 0x20 && before && !after && g && !*g);
         pengvin_regs_t r{};
         r.rcx = 1, before(0, &r);
         assert(!(reinterpret_cast<const uint8_t*>(r.rcx)[0xA9] & 2));  // an ability that isn't on
         return true;
     };
-    host.hooks.stage_call = [](uintptr_t, uintptr_t a, uintptr_t t, pengvin_hook_callback_fn before, pengvin_hook_callback_fn, uintptr_t, const uint64_t* g, bool skip) { assert(a == 0x142803EF2 && t == 0x14156DF90 && before && g && !skip); return true; };
     host.input.is_key_down = [](uint8_t) { return false; };
     host.world.register_pre_upscale = [](uintptr_t, pengvin_pre_upscale_hook_fn fn, uintptr_t) { scene = fn; return uint64_t(1); };
     host.natives.invoke = [](uint64_t, const uint64_t*, size_t, uint64_t*, size_t) { assert(!"no natives on unknown code"); return false; };
     host.memory.read = [](uintptr_t, uint8_t* out, size_t n) { ++reads; std::memset(out, 0xCC, n); return true; };
     host.memory.write = [](uintptr_t, const uint8_t*, size_t) { assert(!"no writes on unknown code"); return false; };
     host.memory.call_win64 = [](uintptr_t, const uint64_t*, size_t, uint64_t*, uint32_t*) { assert(!"no title calls on unknown code"); return false; };
-    assert(entry(&host, &cb) && cb.tick && !cb.overlay && scene && bools == 15 && ints == 5 && choices == 4 && actions == 1);
+    assert(entry(&host, &cb) && cb.tick && !cb.overlay && scene && bools == 14 && ints == 5 && choices == 4 && actions == 1);
     for (int f = 0; f < 90; ++f) cb.tick(cb.user, uint32_t(f), 1.0 / 30, f > 10);
     assert(reads == 1);
     pengvin_pre_upscale_frame_t f{};

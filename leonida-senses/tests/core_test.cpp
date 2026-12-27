@@ -30,6 +30,9 @@ uint32_t targetFlags[150];
 Pool targetPool;
 alignas(16) uint8_t comp[0x80], ability[2][0x400];
 
+alignas(16) uint8_t effect[0x130], layers[7 * 0x38], curves[5 * 0x80];  // Focus's screen effect
+uint64_t holder;
+
 struct World {
     bool playing = true, driving = false, cutscene = false, combat = false, fail = false;
     int attackers = 0;
@@ -43,7 +46,6 @@ struct World {
     int writes = 0;
     uint64_t keepFocus = 0;
     bool sprinting = false;
-    float tint = 1;
 } w;
 double now = 0;
 
@@ -74,8 +76,6 @@ bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t) {
     uint64_t v = 0;
     switch (id) {
         case 0xD3F03E97A81BA832ull: assert(n == 2 && a[0] == w.ped); v = w.sprinting; break;
-        case 0xA4D48DB9354B22D2ull: assert(n == 2 && a[0] == 0x0CCBB65B); std::memcpy(&w.tint, &a[1], 4); break;
-        case 0xE1AF7095FB508868ull: { const float f = 50; std::memcpy(&v, &f, 4); break; }
         case 0x6471F11FF69D8A77ull: v = w.ped; break;
         case 0x26A8372BB81C7A4Full: break;
         case 0x93551A734004CA67ull: assert(n == 1); v = w.playing; break;
@@ -97,7 +97,8 @@ bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t) {
 }
 bool readMem(uintptr_t p, void* out, size_t n) { assert(p > 0x10000); std::memcpy(out, reinterpret_cast<void*>(p), n); return true; }
 bool writeMem(uintptr_t p, const void* in, size_t n) {
-    bool mine = false;  // only the two Focus values may ever be written
+    bool mine = false;  // only the two Focus values and the grey's curves may ever be written
+    for (int c = 0; c < 5; ++c) mine = mine || p == addr(curves) + size_t(c) * 0x80 + 0x24;
     for (auto& a : ability) mine = mine || p == addr(a) + 0x78 || p == addr(a) + 0xC4;
     assert(mine && n == 4);
     ++w.writes;
@@ -108,6 +109,7 @@ bool win64(uintptr_t f, const uint64_t* a, size_t n, uint64_t* rax) {
     if (w.fail) return false;
     *rax = 0;
     switch (f - addr(img)) {
+        case 0x28DFD70: assert(n == 1 && a[0] == 0x0CCBB65B); *rax = addr(&holder); break;
         case 0xD0F070: assert(n == 3 && a[0] && a[1] <= 1 && a[2] == 5); if (a[1]) w.glow.insert(a[0]); else w.glow.erase(a[0]); ++w.submits; break;
         case 0x35D52D0: assert(n == 1 && a[0] % 16 == 0); std::memcpy(img + 0x6B531E0, reinterpret_cast<void*>(a[0]), 16); break;
         case 0x51D0BC0: *rax = 0xAB00u | uint64_t(w.loot.at(a[0])); break;  // only the low byte counts
@@ -133,6 +135,13 @@ void setup() {
     img = static_cast<uint8_t*>(mmap(nullptr, 0xB06D000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0));
     assert(img != MAP_FAILED);
     head(0x35D52D0, {0xC5, 0xF8, 0x28, 0x01, 0xC5, 0xF8, 0x29, 0x05, 0x04, 0xDF, 0x57, 0x03});
+    head(0x28DFD70, {0x85, 0xC9, 0x74, 0x76, 0x44, 0x8B, 0x05, 0xAD, 0x63, 0x29, 0x08, 0x45});
+    holder = addr(effect);
+    at<uint32_t>(effect, 0) = 0x0CCBB65B, at<uint32_t>(effect, 0x28) = 7, at<uint64_t>(effect, 0x30) = addr(layers);
+    at<uint32_t>(effect, 0x118) = 5, at<uint64_t>(effect, 0x120) = addr(curves);
+    at<uint32_t>(layers, 2 * 0x38 + 8) = 1, at<uint32_t>(layers, 3 * 0x38 + 8) = 2;
+    const uint32_t drives[5] = {0, 2, 2, 3, 6};
+    for (size_t c = 0; c < 5; ++c) at<uint32_t>(curves, c * 0x80 + 0x68) = drives[c], at<float>(curves, c * 0x80 + 0x24) = 1;
     head(0xD0F070, {0x84, 0xD2, 0x75, 0x0F, 0xC5, 0xF0, 0x57, 0xC9, 0x41, 0xB8, 0xFF, 0xFF});
     head(0x51D0BC0, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x48, 0x48, 0x85, 0xC9});
     head(0x2672220, {0x56, 0x48, 0x81, 0xEC, 0xC0, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x94, 0x24});
@@ -167,6 +176,7 @@ void run(Senses& m, double seconds, bool chord = false, bool key = false, bool r
     for (double end = now + seconds; now < end; now += 1.0 / 30) m.tick(now, ready, chord, key);
 }
 void reset() {
+    for (size_t c = 0; c < 5; ++c) at<float>(curves, c * 0x80 + 0x24) = 1;
     std::memset(objectFlags, 0, sizeof objectFlags);
     std::memset(targetFlags, 0, sizeof targetFlags);
     w = World{};
@@ -278,14 +288,12 @@ int main() {
         m.set.blipMost = 40; run(m, 1); assert(w.blips.size() == 6 && w.nextBlip == made + 9);
         m.set.dots = false; run(m, 1); assert(w.blips.empty());
     }
-    {   // Focus: sprinting keeps it on unless the player ends it; no grey, and the highlights stay
+    {   // Focus: sprinting keeps it on unless the player ends it; the highlights stay unless the grey does
         reset();
         Senses m(real());
-        at<uint32_t>(ability[1], 0xD0) = 0x0CCBB65B;
         object(1, 2, 1);
-        run(m, 1); assert(!w.keepFocus && w.tint == 1);
         focusActive(1, true);
-        run(m, 1); assert(!w.keepFocus && w.tint == 0 && w.glow.size() == 1);
+        run(m, 1); assert(!w.keepFocus && w.glow.size() == 1);
         w.sprinting = true; run(m, .1); assert(w.keepFocus);
         m.focusButton = true; run(m, .1); assert(!w.keepFocus);
         m.focusButton = false; run(m, .1); assert(w.keepFocus);
@@ -293,9 +301,20 @@ int main() {
         m.sprintButton = true; run(m, .1); assert(w.keepFocus);
         m.set.sprint = false; run(m, .1); assert(!w.keepFocus);
         m.set.sprint = true; run(m, .1); assert(w.keepFocus);
-        m.set.noTint = false; run(m, 1); assert(w.tint == 1 && w.glow.empty());
+        m.set.noTint = false; run(m, 1); assert(w.glow.empty());
         focusActive(1, false); run(m, 1); assert(!w.keepFocus);
-        at<uint32_t>(ability[1], 0xD0) = 0;
+    }
+    {   // the grey: only its two layers' curves are touched, and put back
+        reset();
+        Senses m(real());
+        run(m, 1);
+        const auto to = [](int c) { return at<float>(curves, size_t(c) * 0x80 + 0x24); };
+        assert(to(0) == 1 && to(1) == 0 && to(2) == 0 && to(3) == 0 && to(4) == 1);
+        m.set.noTint = false; run(m, 1);
+        for (int c = 0; c < 5; ++c) assert(to(c) == 1);
+        at<uint32_t>(layers, 2 * 0x38 + 8) = 9;  // not the effect this knows
+        m.set.noTint = true; run(m, 1); assert(to(1) == 1);
+        at<uint32_t>(layers, 2 * 0x38 + 8) = 1;
     }
     {   // every switch off: the game is as it was, in and out of Focus
         reset();

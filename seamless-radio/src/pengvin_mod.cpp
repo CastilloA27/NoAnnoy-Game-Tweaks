@@ -16,7 +16,7 @@ constexpr uint8_t kHasRadioHead[] = {0x48, 0x83, 0xEC, 0x28, 0x48, 0x85, 0xC9};
 const pengvin_host_api_t* g_host = nullptr;
 radio::Radio* g_mod = nullptr;
 double g_now = 0;
-uint64_t g_keep = 0;  // gate: earbuds in, and the option to keep them playing on
+uint64_t g_keep = 0;  // gate: earbuds in, and playing on in the car, by option or until it takes over
 uint64_t g_worn = 0;  // gate: earbuds in, and the option to leave them on
 
 bool callNative(uint64_t id, const uint64_t* args, size_t argc, uint64_t* ret, size_t retc) {
@@ -46,7 +46,7 @@ void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
     g_mod->tick(g_now, ready);
     const auto& s = g_mod->set;
     __atomic_store_n(&g_worn, uint64_t(ready && g_mod->wearing() && (s.stayOn || s.keepEars)), __ATOMIC_RELAXED);
-    __atomic_store_n(&g_keep, uint64_t(ready && s.keepEars && g_mod->wearing()), __ATOMIC_RELAXED);
+    __atomic_store_n(&g_keep, uint64_t(ready && g_mod->wearing() && (s.keepEars || g_mod->bridging())), __ATOMIC_RELAXED);
 }
 
 void addBool(const char* key, const char* label, const char* text, bool& value) {

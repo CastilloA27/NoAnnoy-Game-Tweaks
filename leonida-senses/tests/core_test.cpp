@@ -342,7 +342,7 @@ int main() {
         w.driving = true; run(m, .5); assert(speed(0) == 0 && speed(1) == 0);
         m.set.slowDriving = false; run(m, .5); assert(speed(1) == 1);
         w.driving = false; run(m, 1); w.aiming = true; run(m, .1); assert(speed(0) == 0 && speed(1) == 0);
-        w.aiming = false; run(m, .1); assert(speed(1) == 1);
+        assert(!m.fullSpeed()); w.aiming = false; run(m, .1); assert(speed(1) == 1 && m.fullSpeed());
         w.aimCam = true; run(m, .1); assert(speed(1) == 0);
         m.set.slowAiming = false; run(m, .1); assert(speed(1) == 1);
         m.set.slowAiming = true; w.aimCam = false; w.driving = true; run(m, 1); assert(speed(1) == 1);

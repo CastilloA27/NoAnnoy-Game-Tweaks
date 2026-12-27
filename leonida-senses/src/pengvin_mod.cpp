@@ -101,6 +101,10 @@ void beforeEndFocus(uintptr_t, pengvin_regs_t* r) noexcept {
     r->rcx = reinterpret_cast<uintptr_t>(g_nothing);
 }
 void beforeWalkOnly(uintptr_t, pengvin_regs_t* r) noexcept { r->rcx = reinterpret_cast<uintptr_t>(g_nothing); }
+// While the player's Focus sounds, the title's audio turns the music down to nothing (told 0: sounding, 1: not).
+constexpr uintptr_t kMusicAsk = 0x35B6ED, kMusicSet = 0x35B7D0;
+uint64_t g_music = 0;
+void beforeMusic(uintptr_t, pengvin_regs_t* r) noexcept { r->rcx = 1; }
 void onChoice(uintptr_t user, pengvin_config_id_t, uint32_t value) noexcept {
     *reinterpret_cast<uint32_t*>(user) = value;
     std::memcpy(g_mod->set.sweep, kPalette[g_sweepColour < 5 ? g_sweepColour : 1], sizeof g_mod->set.sweep);
@@ -129,6 +133,7 @@ void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
         g_mod->focusButton = g_mod->focusButton || (pad.buttons & PENGVIN_PAD_RIGHT_THUMB);
     }
     __atomic_store_n(&g_mayRun, uint64_t(g_mod->set.sprint), __ATOMIC_RELAXED);
+    __atomic_store_n(&g_music, uint64_t(ready && g_mod->set.focusMusic && g_mod->fullSpeed()), __ATOMIC_RELAXED);
     static bool told = false;
     if (const uint64_t from = __atomic_load_n(&g_refusedFrom, __ATOMIC_RELAXED); from && !told) {
         told = true;
@@ -258,6 +263,8 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
         log("Leonida Senses: another mod has the end of Focus: sprinting ends it, as usual");
     if (build && !host->hooks.stage_entry(host->hooks.ctx, host->title_base + kWalkOnly, kWalkOnlyHead, sizeof kWalkOnlyHead, beforeWalkOnly, nullptr, 0, &g_mayRun))
         log("Leonida Senses: another mod has Focus's walking speed: no running in Focus, as usual");
+    if (build && !host->hooks.stage_call(host->hooks.ctx, host->title_base + kMusicAsk, host->title_base + kMusicSet, beforeMusic, nullptr, 0, &g_music, false))
+        log("Leonida Senses: another mod has Focus's hush: it silences the music, as usual");
     g_mod = &mod;
     senses::Settings& s = mod.set;
 
@@ -291,6 +298,7 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     addBool("no_limit", "No Focus time limit", "Focus stays on until you end it, instead of 30 seconds. Fights, and driving in slow motion, keep the limit.", s.noLimit);
     addBool("hold", "Hold L3 + R3 for Focus", "Hold both sticks in and Focus ends when you let go. A quick press still switches it on or off.", s.hold);
     addBool("sprint", "Sprint in Focus", "You can run and sprint in Focus, and it stays on.", s.sprint);
+    addBool("focus_music", "Music in Focus", "Headphones and radios play on in Focus, except while it slows time.", s.focusMusic);
     addBool("no_tint", "No grey screen in Focus", "The picture keeps its colours. Focus's own glow stays, and so do your highlights.", s.noTint);
 
     pengvin_action_desc_t hold{};

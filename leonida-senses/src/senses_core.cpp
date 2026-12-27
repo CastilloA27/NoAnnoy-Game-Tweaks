@@ -281,6 +281,7 @@ void Senses::focus(double now, bool chord, bool key) {
         aiming = flag(IS_PLAYER_FREE_AIMING, &player, 1) || flag(IS_AIM_CAM_ACTIVE);
         full = !aiming;
     }
+    full_ = full;
     for (uintptr_t a : ability_) {
         float v = 0;
         const float want = full ? 1.f : 0.f;

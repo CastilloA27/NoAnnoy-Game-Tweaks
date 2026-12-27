@@ -101,6 +101,7 @@ private:
     double nextPoll_ = 0, nextScan_ = 0, lastCombat_ = -1e9, focusSeen_ = -1e9;
     bool playing_ = false, driving_ = false, cutscene_ = false, fight_ = false;
     bool active_[2] = {false, false};
+    double aimAt_ = -10;  // when the aim button was last down
     float limit_ = 0;  // the countdown's full value, learnt while Focus is off
     bool chordWas_ = false, keyWas_ = false, startedByChord_ = false, startedByKey_ = false;
     double chordSince_ = 0, sprintAt_ = -1e9;

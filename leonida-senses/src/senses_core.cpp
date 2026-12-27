@@ -302,12 +302,15 @@ void Senses::focus(double now, bool chord, bool key) {
         __atomic_store_n(h_.keepFocus, uint64_t(set.sprint && active_[1] && now - sprintAt_ < .5 && !chord && !key && !focusButton && !aimButton && !driving_ && !cutscene_), __ATOMIC_RELAXED);
 
     // Speed. 0 is the title's own value: no override. Anything else but our 1 belongs to someone else.
-    // Aiming in Focus is the other Focus: left at the title's value from the start, so it begins with its slow motion.
+    // Aiming in Focus is the other Focus: at the title's value until it starts, so it begins with its slow motion.
+    // It can stay on once the weapon is lowered, so while it runs the button decides.
     // The title also calls exploring Focus "aiming", for its camera, so there it takes the button too.
     const bool full = set.fullSpeed && !fight_ && !(driving_ && set.slowDriving), slowAim = set.slowAiming && !driving_;
     const uint64_t player = active_[1] && aimButton && slowAim ? uint32_t(native(GET_PLAYER_INDEX)) : 0;
-    const bool aiming = slowAim && (active_[0] || (active_[1] && aimButton && flag(IS_PLAYER_FREE_AIMING, &player, 1)));
-    const bool fast[2] = {full && !slowAim, full && !aiming}, fastNow = full && !aiming;
+    if (aimButton) aimAt_ = now;
+    const bool lowered = active_[0] && now - aimAt_ > .15;
+    const bool aiming = slowAim && ((active_[0] && !lowered) || (active_[1] && aimButton && flag(IS_PLAYER_FREE_AIMING, &player, 1)));
+    const bool fast[2] = {full && (!slowAim || (lowered && !aiming)), full && !aiming}, fastNow = full && !aiming;
     const bool on = active_[0] || active_[1];
     music_ = fastNow ? (set.focusMusic ? kPlays : kTitles) : set.slowMusic ? kPlays : on ? kFades : kTitles;
     for (int s = 0; s < 2; ++s) {

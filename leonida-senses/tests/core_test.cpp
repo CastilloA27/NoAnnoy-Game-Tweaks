@@ -372,6 +372,10 @@ int main() {
         m.set.focusMusic = false; run(m, .1); assert(m.music() == Senses::kTitles); m.set.focusMusic = true;
         m.aimButton = true; run(m, .1); assert(speed(1) == 0 && m.music() == Senses::kFades);
         focusActive(1, false); focusActive(0, true); run(m, .1); assert(speed(0) == 0 && m.music() == Senses::kFades);
+        m.aimButton = false; run(m, .5); assert(speed(0) == 1 && speed(1) == 1 && m.music() == Senses::kPlays);  // lowered, that Focus still on
+        m.aimButton = true; run(m, .1); assert(speed(0) == 0 && m.music() == Senses::kFades);  // raised again
+        m.aimButton = false; run(m, .5); focusActive(0, false); run(m, .1); assert(speed(0) == 0);  // over: the next one starts slow
+        m.aimButton = true; focusActive(0, true); run(m, .1); assert(speed(0) == 0);
         m.set.slowMusic = true; run(m, .1); assert(m.music() == Senses::kPlays); m.set.slowMusic = false;
         m.set.slowAiming = false; run(m, .1); assert(speed(0) == 1 && speed(1) == 1 && m.music() == Senses::kPlays);
         m.set.slowAiming = true; m.aimButton = w.aiming = false; focusActive(0, false); run(m, .1); assert(speed(0) == 0 && speed(1) == 1);

@@ -40,7 +40,8 @@ struct Settings {
 
 // Something to draw into the scene: its axes and origin in the world, its box along them. For a DOT only at counts.
 // GROW: how far parts may stick out of it, as a gun's magazine, barrel and stock do; 0 along its thickness.
-struct Mark { float axes[3][3], at[3], lo[3], hi[3], grow[3], alpha; Kind kind; bool dot; };
+// UP, FLOOR: along its own axes, the way up from the ground and how far up it ends; what is below is not the thing.
+struct Mark { float axes[3][3], at[3], lo[3], hi[3], grow[3], up[3], floor, alpha; Kind kind; bool dot; };
 
 class Senses {
 public:
@@ -69,7 +70,8 @@ private:
     struct Ped { uint64_t a = 0, b = 0; bool operator!=(const Ped& o) const { return a != o.a || b != o.b; } };
     struct Vec { float x, y, z; };
     struct Entity { uintptr_t at = 0; uint32_t id = 0; uint8_t type = 0; Vec pos{}; };
-    struct Target { uint32_t id = 0; Kind kind = kUsable; Vec pos{}; float dist = 0; bool shown = false, seen = false; int dot = 0; };
+    struct Target { uint32_t id = 0; Kind kind = kUsable; Vec pos{}; float dist = 0; bool shown = false, seen = false; int dot = 0;
+                    Vec stood{}, up{0, 0, 1}; float ground = 0; bool asked = false, onGround = false; };  // where it was when the ground was looked for
 
     bool verify();
     uint64_t win64(uintptr_t rva, const uint64_t* args, size_t argc, bool& ok);
@@ -90,6 +92,7 @@ private:
     void outline(Target& t, bool on);
     void drawing(bool on);
     void mark();
+    void stand(Target& t, Mark& b);
     void syncDots();
     void dropDot(Target& t);
     void clear(bool world);

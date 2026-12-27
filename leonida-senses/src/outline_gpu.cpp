@@ -187,11 +187,19 @@ bool draw(const pengvin_pre_upscale_frame_t& f, const View& v, const Thing* thin
             }
             std::memcpy(p.lo, t.lo, sizeof t.lo);
             std::memcpy(p.hi, t.hi, sizeof t.hi);
-            if (t.hi[2] - t.lo[2] > .1f) p.lo[2] += .02f;  // not the ground it stands on
             p.lo[3] = v.near;
             p.hi[3] = line;
             std::memcpy(p.grow, t.grow, sizeof t.grow);
-            p.grow[3] = t.grow[0] > 0 || t.grow[1] > 0 || t.grow[2] > 0;
+            const float sum = std::fabs(t.up[0]) + std::fabs(t.up[1]) + std::fabs(t.up[2]);
+            p.grow[3] = sum > 0 ? t.floor : -1e9f;
+            if (sum > 0) {  // the direction in 24 bits: the sphere folded onto a square
+                float o[2] = {t.up[0] / sum, t.up[1] / sum};
+                if (t.up[2] < 0) {
+                    const float x = o[0];
+                    o[0] = std::copysign(1 - std::fabs(o[1]), x), o[1] = std::copysign(1 - std::fabs(x), o[1]);
+                }
+                p.flags |= uint32_t((o[0] * .5f + .5f) * 4095 + .5f) << 8 | uint32_t((o[1] * .5f + .5f) * 4095 + .5f) << 20;
+            }
         }
         l = std::fmax(l - line - 2, 0), top = std::fmax(top - line - 2, 0), r = std::fmin(r + line + 2, w), b = std::fmin(b + line + 2, h);
         if (!(r > l) || !(b > top)) continue;

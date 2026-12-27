@@ -83,7 +83,7 @@ int main(int argc, char** argv) {
     const float pole[2] = {v.at[0] + fwd[0] * 3 + right[0] * .1f, v.at[1] + fwd[1] * 3 + right[1] * .1f};
 
     const char* mode = argc > 2 ? argv[2] : "";
-    const bool sweep = !std::strcmp(mode, "sweep"), gun = !std::strcmp(mode, "gun");  // a picture of the sweep; a gun on the floor
+    const bool sweep = !std::strcmp(mode, "sweep"), gun = !std::strcmp(mode, "gun"), bag = !std::strcmp(mode, "bag");  // a picture of the sweep; a gun on the floor; a bag on its side
     // The gun: its body, and a barrel and a magazine that stick out of it, thinner. It lies flat, in place of the ball.
     const float turn = .7f, axis[3][3] = {{std::cos(turn), std::sin(turn), 0}, {-std::sin(turn), std::cos(turn), 0}, {0, 0, 1}};
     const float gunAt[3] = {v.at[0] + fwd[0] * 2.5f, v.at[1] + fwd[1] * 2.5f, ground + .028f};
@@ -145,6 +145,14 @@ int main(int argc, char** argv) {
     t.flags = outline::kOutline;
     for (int k = 0; gun && k < 3; ++k) t.lo[k] = parts[0][0][k] * 1.01f, t.hi[k] = parts[0][1][k] * 1.01f;
     if (gun) t.grow[0] = .15f, t.grow[1] = .09f;  // only the body's box is known
+    t.up[2] = 1, t.floor = gun ? -.028f + .005f : -radius + .02f;
+    if (bag) {  // its own x points up, a little askew; its box is far larger than it is
+        const float lean = .05f, axes[3][3] = {{std::sin(lean), 0, std::cos(lean)}, {0, 1, 0}, {-std::cos(lean), 0, std::sin(lean)}};
+        std::memcpy(t.axes, axes, sizeof axes);
+        t.lo[0] = -radius - .1f, t.lo[1] = t.lo[2] = -.8f, t.hi[1] = t.hi[2] = .8f;
+        for (int k = 0; k < 3; ++k) t.up[k] = axes[k][2];
+        t.floor = -radius + .02f;
+    }
     if (sweep) t.flags = outline::kSweep, t.phase = .5f, t.colour[0] = .2f, t.colour[2] = .3f;
 
     for (int round = 0; round < 40; ++round) {  // more than there are slots; the last one is checked
@@ -208,5 +216,5 @@ int main(int argc, char** argv) {
         return 0;
     }
     assert(changed > 500 && onPole == 0 && astray == 0 && missed * 50 < edge);
-    std::printf("outline_test: %sok\n", gun ? "gun " : "");
+    std::printf("outline_test: %sok\n", gun ? "gun " : bag ? "bag " : "");
 }

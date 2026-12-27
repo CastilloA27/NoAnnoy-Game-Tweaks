@@ -41,6 +41,9 @@ struct World {
     int attackers = 0;
     uint64_t ped = 7;
     std::map<uint64_t, int> loot;          // object -> class
+    std::set<uint32_t> weapons;            // entity ids
+    int grounds = 0;
+    float ground = 1.95f;
     std::map<uint32_t, uint64_t> parents;  // entity id -> parent
     std::set<int> blips;
     std::set<uint64_t> glow;
@@ -93,6 +96,14 @@ bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t) {
         case 0x10FE878A519C8447ull: assert(n == 4 && a[2] == 1); at<uint8_t>(ability[1], 0xA9) &= uint8_t(~2); ++w.off; break;
         case 0x09692FFDAAB262ACull: assert(n == 3 && a[0] == 0x7D199FA6u); v = uint64_t(w.nextBlip); w.blips.insert(w.nextBlip++); break;
         case 0x40E921D099D2C9B5ull: case 0x84D05DA82C78BBE9ull: assert(n == 2 && w.blips.count(int(a[0])) && a[1]); break;
+        case 0x9CE61954D5D63565ull: {
+            assert(n == 4 && a[2] % 16 == 0 && a[3] % 16 == 0);
+            ++w.grounds;
+            reinterpret_cast<float*>(a[2])[0] = w.ground;
+            reinterpret_cast<float*>(a[3])[2] = 1;
+            v = 1;
+            break;
+        }
         case 0xB8555AB50D3C3625ull: assert(n == 1 && w.blips.erase(*reinterpret_cast<int*>(a[0])) == 1); break;
         default: std::printf("unexpected native %llx\n", (unsigned long long)id); assert(false);
     }
@@ -120,6 +131,7 @@ bool win64(uintptr_t f, const uint64_t* a, size_t n, uint64_t* rax) {
         case 0xD0F070: assert(n == 3 && a[0] && a[1] <= 1 && a[2] == 5); if (a[1]) w.glow.insert(a[0]); else w.glow.erase(a[0]); ++w.submits; break;
         case 0x35D52D0: assert(n == 1 && a[0] % 16 == 0); std::memcpy(img + 0x6B531E0, reinterpret_cast<void*>(a[0]), 16); break;
         case 0x51D0BC0: *rax = 0xAB00u | uint64_t(w.loot.at(a[0])); break;  // only the low byte counts
+        case 0x4FA4A90: assert(n == 1); *rax = w.weapons.count(uint32_t(a[0])) ? 0x555 : 0; break;
         case 0x526E340: *rax = *reinterpret_cast<uint64_t*>(a[0]) == w.ped ? addr(peds[0]) : 0; break;
         case 0x1248370: assert(a[0] == addr(peds[0])); *rax = addr(comp); break;
         case 0x4DE6230: { auto i = w.parents.find(uint32_t(a[0])); if (i != w.parents.end()) *rax = i->second; break; }
@@ -158,6 +170,7 @@ void setup() {
     for (size_t c = 0; c < 5; ++c) at<uint32_t>(curves, c * 0x80 + 0x68) = drives[c], at<float>(curves, c * 0x80 + 0x24) = 1;
     head(0xD0F070, {0x84, 0xD2, 0x75, 0x0F, 0xC5, 0xF0, 0x57, 0xC9, 0x41, 0xB8, 0xFF, 0xFF});
     head(0x51D0BC0, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x48, 0x48, 0x85, 0xC9});
+    head(0x4FA4A90, {0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D, 0x00, 0x00, 0x08, 0x00});
     head(0x2672220, {0x56, 0x48, 0x81, 0xEC, 0xC0, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x94, 0x24});
     head(0x526E340, {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x86, 0x8F, 0x1C, 0xFB, 0x48, 0x85});
     head(0x1248370, {0x48, 0x85, 0xC9, 0x74, 0x0B, 0x8B, 0x89, 0x9C, 0x00, 0x00, 0x00, 0xE9});
@@ -265,6 +278,17 @@ int main() {
         run(m, .5, false, false, false);
         assert(w.submits == before && colour()[2] == 1);
     }
+    {   // a gun the player dropped: only on Focus's list, with a class of its own; still a weapon, in its colour and range
+        reset();
+        Senses m(real()); plain(m);
+        uint8_t* gun = object(1, 15, 9);
+        focusTarget(0, at<uint32_t>(gun, 0x9C));
+        run(m, 1); assert(w.glow.empty());  // 15 m is too far for a usable thing
+        w.weapons.insert(at<uint32_t>(gun, 0x9C));
+        run(m, 1); assert(w.glow.count(addr(gun)) && w.blips.size() == 1);
+        m.set.show[kUsable] = false; run(m, 1); assert(w.glow.size() == 1);
+        m.set.show[kWeapons] = false; m.set.show[kUsable] = true; run(m, 1); assert(w.glow.empty());
+    }
     {   // outlines: the object's own box and axes for the front end to draw; the sweep only where it can't
         reset();
         Senses m(real()); plain(m);
@@ -281,6 +305,13 @@ int main() {
         assert(m.marks(s, 4) == 1 && !s[0].dot && s[0].lo[0] == -1 && s[0].hi[2] == .25f && s[0].axes[1][1] == 1 && s[0].axes[1][0] == 0);
         assert(std::fabs(s[0].at[0] - X - 2) < .01f && s[0].kind == kCash && w.glow.empty() && colour()[2] == 1);
         assert(!s[0].grow[0] && !s[0].grow[1] && !s[0].grow[2]);  // only guns have parts
+        // its box goes down to Z - .25; the ground is above that, asked for once until the thing moves
+        assert(w.grounds == 1 && s[0].up[2] == 1);
+        const auto floor = [&] { run(m, 1); assert(m.marks(s, 4) >= 1); return s[0].floor; };
+        assert(std::fabs(floor() - (-.25f + .12f + .02f)) < .001f);  // ground at -.05: that much of a box isn't ground
+        w.ground = Z - .2f; at<float>(o, 0x78) += .05f; assert(std::fabs(floor() - (-.25f + .02f)) < .001f && w.grounds == 2);
+        w.ground = Z - 3; at<float>(o, 0x78) -= .05f; assert(std::fabs(floor() - (-.25f + .02f)) < .001f && w.grounds == 3);  // in the air, or on a table
+        w.ground = Z - .2f; at<float>(o, 0x74) += .1f; assert(std::fabs(floor() - (-.2f + .02f)) < .001f);
         m.set.markers = true; run(m, 1); assert(m.marks(s, 4) == 2 && s[1].dot && std::fabs(s[1].at[2] - Z - .25f) < .01f);
         m.scene = false; run(m, 1); assert(w.glow.size() == 1);  // no upscaler: the sweep instead
         m.scene = true; run(m, 1); assert(w.glow.empty());

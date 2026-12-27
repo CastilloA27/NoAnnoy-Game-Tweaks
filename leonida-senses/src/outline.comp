@@ -9,9 +9,9 @@ layout(push_constant) uniform Push {
     vec4 lo, hi;     // its box; lo.w: near plane, hi.w: line width in pixels (or a dot's radius)
     vec4 colour;     // rgb, strength
     ivec2 corner;    // first pixel of the area
-    uint flags;      // 1: outline, 2: tint, 4: a dot at lo.xy instead, 8: a band of light at phase
+    uint flags;      // 1: outline, 2: tint, 4: a dot at lo.xy instead, 8: a band of light at phase; from bit 8 the way up, packed
     float phase;     // where along the box, corner to corner: 0 to 1
-    vec4 grow;       // how far its parts may stick out of the box, along each axis; w: 1 if any do
+    vec4 grow;       // how far its parts may stick out of the box, along each axis; w: how far up the ground ends
 } p;
 
 ivec2 size;
@@ -20,15 +20,22 @@ float metres(ivec2 at) {  // the depth is inverted: near / distance
     const float z = texelFetch(depths, clamp(at, ivec2(0), size - 1), 0).r;
     return z > 0 ? p.lo.w / z : 1e9;
 }
+vec3 up() {
+    const vec2 o = vec2(p.flags >> 8 & 4095, p.flags >> 20) / 4095 * 2 - 1;
+    vec3 v = vec3(o, 1 - abs(o.x) - abs(o.y));
+    if (v.z < 0) v.xy = (1 - abs(v.yx)) * vec2(v.x < 0 ? -1 : 1, v.y < 0 ? -1 : 1);
+    return normalize(v);
+}
 vec3 own;  // where the last pixel found inside is, along the box: 0 to 1
 bool inside(ivec2 at, float d) {
     if (d > 1e8 || any(lessThan(at, ivec2(0))) || any(greaterThanEqual(at, size))) return false;
     const vec2 ndc = (vec2(at) + .5) / vec2(size) * vec2(2, -2) + vec2(-1, 1);
     const vec4 v = vec4(ndc * d, d, 1);
     const vec3 l = vec3(dot(p.local[0], v), dot(p.local[1], v), dot(p.local[2], v));
+    if (dot(l, up()) < p.grow.w) return false;
     own = (l - p.lo.xyz) / (p.hi.xyz - p.lo.xyz);
     if (all(greaterThanEqual(l, p.lo.xyz)) && all(lessThanEqual(l, p.hi.xyz))) return true;
-    if (p.grow.w == 0 || any(lessThan(l, p.lo.xyz - p.grow.xyz)) || any(greaterThan(l, p.hi.xyz + p.grow.xyz))) return false;
+    if (all(equal(p.grow.xyz, vec3(0))) || any(lessThan(l, p.lo.xyz - p.grow.xyz)) || any(greaterThan(l, p.hi.xyz + p.grow.xyz))) return false;
     // Out there only what is well inside its thickness (the axis that doesn't grow) is a part of it: not the ground.
     return all(lessThan(abs(own - .5), mix(vec3(.3), vec3(1e9), greaterThan(p.grow.xyz, vec3(0)))));
 }

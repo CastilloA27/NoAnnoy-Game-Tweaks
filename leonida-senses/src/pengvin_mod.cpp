@@ -235,6 +235,8 @@ void onScene(uintptr_t, const pengvin_pre_upscale_frame_t* f) noexcept {
         std::memcpy(t.lo, m.lo, sizeof t.lo);
         std::memcpy(t.hi, m.hi, sizeof t.hi);
         std::memcpy(t.grow, m.grow, sizeof t.grow);
+        std::memcpy(t.up, m.up, sizeof t.up);
+        t.floor = m.floor;
         std::memcpy(t.colour, m.dot || line > 4 ? kColour[m.kind] : kPalette[line], sizeof t.colour);
         t.strength = m.alpha;
         t.flags = m.dot ? uint32_t(outline::kDot) : flags;

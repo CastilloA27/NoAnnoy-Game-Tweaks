@@ -1,5 +1,5 @@
 name = "NoAnnoy"
-version = "1.0.2"
+version = "1.0.3"
 author = "ShaneMain"
 description = "Small annoyances gone, in one mod: loot highlights, a better Focus, one radio for car and headphones, no hunger, no police in hideout raids."
 library = "libnoannoy.so"

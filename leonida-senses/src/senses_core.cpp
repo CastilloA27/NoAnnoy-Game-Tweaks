@@ -28,6 +28,7 @@ constexpr uint64_t IS_PED_SPRINTING = 0xD3F03E97A81BA832ull;              // [2]
 constexpr uint64_t BLIP_ADD_FOR_COORDS = 0x09692FFDAAB262ACull;           // [3] style, Vector3 -> Blip
 constexpr uint64_t BLIP_ADD_MODIFIER = 0x40E921D099D2C9B5ull;             // [2] blip, style
 constexpr uint64_t SET_BLIP_SCALE = 0x84D05DA82C78BBE9ull;                // [2] blip, float
+constexpr uint64_t GET_GROUND_Z_AND_NORMAL = 0x9CE61954D5D63565ull;       // [4] Vector3, float* z, Vector3* normal -> BOOL
 constexpr uint64_t REMOVE_BLIP = 0xB8555AB50D3C3625ull;                   // [1] Blip*
 
 
@@ -50,12 +51,13 @@ constexpr Fn kFindEffect = {0x28DFD70, {0x85, 0xC9, 0x74, 0x76, 0x44, 0x8B, 0x05
 constexpr Fn kMixStart = {0x5DC890, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x89, 0xCE, 0xB9}};     // (hash, mix** slot, list*, bool)
 constexpr Fn kMixStop = {0x14EA9B0, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x89, 0xCE}};     // (mix*, 0)
 constexpr Fn kLootClass = {0x51D0BC0, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x48, 0x48, 0x85, 0xC9}};    // (object) -> class
+constexpr Fn kWeaponOf = {0x4FA4A90, {0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D, 0x00, 0x00, 0x08, 0x00}};     // (entity id) -> its weapon, if it is one
 constexpr Fn kQuery = {0x2672220, {0x56, 0x48, 0x81, 0xEC, 0xC0, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x94, 0x24}};
 constexpr Fn kPedFromHandle = {0x526E340, {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x86, 0x8F, 0x1C, 0xFB, 0x48, 0x85}}; // (&Ped) -> CPed*
 constexpr Fn kAbilityComp = {0x1248370, {0x48, 0x85, 0xC9, 0x74, 0x0B, 0x8B, 0x89, 0x9C, 0x00, 0x00, 0x00, 0xE9}};  // (CPed*) -> comp
 constexpr Fn kAttachedTo = {0x4DE6230, {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x17, 0x00, 0x00, 0x00, 0x48, 0x85, 0xC0}};  // (entity id) -> parent
 constexpr Fn kSpeed = {0xC4AB10, {0x56, 0x57, 0x48, 0x83, 0xEC, 0x38, 0xC5, 0xF8, 0x29, 0x74, 0x24, 0x20}};         // reads kSpeedAt
-constexpr Fn kAll[] = {kHighlight, kGlowColour, kFindEffect, kMixStart, kMixStop, kLootClass, kQuery, kPedFromHandle,
+constexpr Fn kAll[] = {kHighlight, kGlowColour, kFindEffect, kMixStart, kMixStop, kLootClass, kWeaponOf, kQuery, kPedFromHandle,
                        kAbilityComp, kAttachedTo, kSpeed};
 
 constexpr uintptr_t kGlowColourAt = 0x6B531E0; // what kGlowColour sets
@@ -465,7 +467,7 @@ void Senses::scan(double) {
     // Doors and usable things: the list Focus itself goes through. Buildings on it (for their ladders) would glow whole.
     uint64_t at = 0;
     Pool p;
-    if (set.show[kUsable] && h_.read(h_.titleBase + kFocusTargets, &at, 8) && at && h_.read(uintptr_t(at), &p, sizeof p) &&
+    if ((set.show[kUsable] || set.show[kWeapons]) && h_.read(h_.titleBase + kFocusTargets, &at, 8) && at && h_.read(uintptr_t(at), &p, sizeof p) &&
         p.data && p.count <= 4096 && p.stride >= 4) {
         for (uint32_t i = 0; i < p.count; ++i) {
             uint32_t f = 0, id = 0;
@@ -474,7 +476,11 @@ void Senses::scan(double) {
                 !h_.read(uintptr_t(p.data) + uintptr_t(i) * p.stride, &id, 4) || !entityById(id, e) || e.type == 1 || e.type == 3)
                 continue;
             ++listed;
-            offer(e, kUsable, range < kUsableRange ? range : kUsableRange);
+            // A weapon the player dropped has a class of its own, and is only on this list.
+            const uint64_t a = id;
+            bool ok = true;
+            if (e.type == 4 && win64(kWeaponOf.rva, &a, 1, ok)) offer(e, kWeapons, range);
+            else if (ok) offer(e, kUsable, range < kUsableRange ? range : kUsableRange);
         }
     }
 
@@ -509,10 +515,35 @@ int Senses::marks(Mark* out, int cap) const {
     return n;
 }
 
+// The ground under it: its height and slope, asked for once wherever it lies. The box of something soft, or lying on its
+// side, reaches into the ground and past the thing itself.
+void Senses::stand(Target& t, Mark& b) {
+    float mid[3] = {b.at[0], b.at[1], b.at[2]};
+    for (int k = 0; k < 3; ++k)
+        for (int j = 0; j < 3; ++j) mid[j] += b.axes[k][j] * (b.lo[k] + b.hi[k]) / 2;
+    if (!t.asked || dist(t.stood.x - b.at[0], t.stood.y - b.at[1], t.stood.z - b.at[2]) > .03f) {
+        t.asked = true, t.stood = {b.at[0], b.at[1], b.at[2]}, t.up = {0, 0, 1};
+        alignas(16) float at[4] = {mid[0], mid[1], mid[2], 0}, z[4] = {}, n[4] = {};
+        uint64_t a[4] = {0, 0, reinterpret_cast<uintptr_t>(z), reinterpret_cast<uintptr_t>(n)};
+        std::memcpy(a, at, 16);
+        t.onGround = flag(GET_GROUND_Z_AND_NORMAL, a, 4) && std::isfinite(z[0]);
+        t.ground = z[0];
+        if (t.onGround && n[2] > .6f && std::fabs(dist(n[0], n[1], n[2]) - 1) < .05f) t.up = {n[0], n[1], n[2]};
+    }
+    float lowest = 0, height = 0;
+    for (int k = 0; k < 3; ++k) {
+        b.up[k] = b.axes[k][0] * t.up.x + b.axes[k][1] * t.up.y + b.axes[k][2] * t.up.z;
+        lowest += std::fmin(b.lo[k] * b.up[k], b.hi[k] * b.up[k]);
+        height += (b.hi[k] - b.lo[k]) * std::fabs(b.up[k]);
+    }
+    const float ground = (mid[0] - b.at[0]) * t.up.x + (mid[1] - b.at[1]) * t.up.y + (t.ground - b.at[2]) * t.up.z;
+    b.floor = std::fmin(std::fmax(t.onGround ? ground : lowest, lowest), lowest + std::fmin(.12f, height * .35f)) + std::fmin(.02f, height * .1f);
+}
+
 void Senses::mark() {
     const bool boxes = set.outlines && (set.style != kSweep || set.sweepByKind);
     for (int i = 0; i < count_ && markCount_ < kMaxMarks; ++i) {
-        const Target& t = targets_[i];
+        Target& t = targets_[i];
         Entity e;
         if (!entityById(t.id, e)) continue;
         uint64_t model = 0;
@@ -537,7 +568,7 @@ void Senses::mark() {
                 const float part = k == along ? .25f : .75f, most = k == along ? .2f : .12f;
                 b.grow[k] = t.kind != kWeapons || k == thin || thin == along ? 0 : size[k] * part < most ? size[k] * part : most;
             }
-            if (ok) ++markCount_;
+            if (ok) stand(t, b), ++markCount_;
         }
         if (!set.markers || t.kind == kUsable || markCount_ == kMaxMarks) continue;
         Mark& d = marks_[markCount_++];

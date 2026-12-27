@@ -12,6 +12,7 @@
 namespace {
 std::set<std::string> keys, labels, hooks;
 std::string logs;
+int headings = 0;
 std::string str(pengvin_utf8_t t) { return {reinterpret_cast<const char*>(t.data), t.len}; }
 pengvin_config_id_t add(pengvin_utf8_t key, pengvin_utf8_t label) {
     std::printf("%-22s %s\n", str(key).c_str(), str(label).c_str());
@@ -41,6 +42,7 @@ int main(int argc, char** argv) {
     host.config.register_bool = [](uintptr_t, pengvin_utf8_t k, pengvin_utf8_t l, pengvin_utf8_t, bool, pengvin_config_bool_fn, uintptr_t) { return add(k, l); };
     host.config.register_int = [](uintptr_t, pengvin_utf8_t k, pengvin_utf8_t l, pengvin_utf8_t, int64_t, int64_t, int64_t, int64_t, pengvin_config_int_fn, uintptr_t) { return add(k, l); };
     host.config.register_choice = [](uintptr_t, pengvin_utf8_t k, pengvin_utf8_t l, pengvin_utf8_t, const pengvin_utf8_t*, size_t, uint32_t, pengvin_config_choice_fn, uintptr_t) { return add(k, l); };
+    host.config.register_button = [](uintptr_t, pengvin_utf8_t k, pengvin_utf8_t l, pengvin_utf8_t, pengvin_config_button_fn fn, uintptr_t) { assert(fn); ++headings; return add(k, l); };
     host.config.get_bool = [](uintptr_t, pengvin_config_id_t) { return true; };
     host.config.get_int = [](uintptr_t, pengvin_config_id_t) { return int64_t(20); };
     host.config.get_choice = [](uintptr_t, pengvin_config_id_t) { return uint32_t(1); };
@@ -56,8 +58,8 @@ int main(int argc, char** argv) {
     host.memory.call_win64 = [](uintptr_t, const uint64_t*, size_t, uint64_t*, uint32_t*) { assert(!"no title calls on unknown code"); return false; };
     assert(entry(&host, &cb) && cb.tick && !cb.overlay);
     for (const char* k : {"style", "full_speed", "radio_stay_on", "food_buffs", "food_keep_focus", "raids_enabled"}) assert(keys.count(k));
-    for (const auto& l : labels) assert(l.find(": ") != std::string::npos);  // every row says which group it is in
+    assert(headings == 7 && keys.size() == 34);
     for (const char* p : {"Leonida Senses", "Seamless Radio", "Well Fed", "No Raid Cops"}) assert(logs.find(p) != std::string::npos);
     for (int f = 0; f < 90; ++f) cb.tick(cb.user, uint32_t(f), 1.0 / 30, f > 10);
-    std::printf("%zu settings, pengvin_load_test: ok\n", keys.size());
+    std::printf("%zu rows, pengvin_load_test: ok\n", keys.size());
 }

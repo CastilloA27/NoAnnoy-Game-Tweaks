@@ -19,22 +19,35 @@ struct Part { bool (*entry)(const pengvin_host_api_t*, pengvin_mod_callbacks_t*)
 constexpr Part kParts[] = {{senses_entry, ""}, {food_entry, "food_"}, {radio_entry, "radio_"}, {raids_entry, "raids_"}};
 constexpr size_t kCount = sizeof kParts / sizeof *kParts;
 
-// PengVIn gives a mod one flat page, in the order things are registered: each label starts with its group.
-constexpr const char* kLabels[][2] = {
-    {"outlines", "Highlights: On"}, {"style", "Highlights: Style"}, {"line_colour", "Highlights: Outline colour"},
-    {"thickness", "Highlights: Outline thickness"}, {"sweep_colour", "Highlights: Sweep colour"}, {"brightness", "Highlights: Sweep brightness"},
-    {"range", "Highlights: Range"}, {"usable", "Highlights: Doors and usable things"}, {"cash", "Highlights: Cash"}, {"drugs", "Highlights: Drugs"},
-    {"valuables", "Highlights: Valuables"}, {"weapons", "Highlights: Weapons"}, {"markers", "Highlights: Dots on loot"}, {"dots", "Highlights: Loot on the minimap"},
-    {"full_speed", "Focus: Full speed"}, {"slow_driving", "Focus: Slow motion when driving"}, {"no_limit", "Focus: No time limit"},
-    {"hold", "Focus: Hold L3 + R3"}, {"food_keep_focus", "Focus: Drains only in combat"},
-    {"food_buffs", "Food: Buffs always on"}, {"food_no_hunger", "Food: No hunger"},
-    {"radio_to_car", "Radio: Headphones to car"}, {"radio_to_earbuds", "Radio: Car to headphones"}, {"radio_stay_on", "Radio: Headphones stay on in cars"},
-    {"radio_keep_earbuds", "Radio: Headphones instead of the car's radio"},
-    {"raids_enabled", "Raids: No police in hideouts"}, {"raids_notify", "Raids: Notification"},
+// PengVIn gives a mod one flat page, in the order things are registered. Rows that do nothing head the groups.
+struct Heading { const char *before, *key, *label, *text; };
+constexpr Heading kHeadings[] = {
+    {"outlines", "h_look", "- - -  HIGHLIGHTS  - - -", "Nearby loot, doors and usable things stand out without Focus. Never in a fight, a cutscene or a vehicle."},
+    {"range", "h_what", "- - -  WHAT TO HIGHLIGHT  - - -", "Which things, and how far away."},
+    {"markers", "h_dots", "- - -  LOOT DOTS  - - -", "Small dots on loot, in the world and on the minimap."},
+    {"full_speed", "h_focus", "- - -  FOCUS  - - -", "How Focus works outside fights."},
+    {"food_buffs", "h_food", "- - -  FOOD  - - -", "Eating and drinking."},
+    {"radio_to_car", "h_radio", "- - -  RADIO  - - -", "One station for your car and your headphones."},
+    {"raids_enabled", "h_raids", "- - -  HIDEOUT RAIDS  - - -", "Police during gang hideout raids."},
 };
+constexpr const char* kLabels[][2] = {
+    {"outlines", "Show highlights"}, {"style", "Style"}, {"line_colour", "Outline colour"}, {"thickness", "Outline thickness"},
+    {"sweep_colour", "Sweep colour"}, {"brightness", "Sweep brightness"},
+    {"range", "Range (metres)"}, {"usable", "Doors and usable things"}, {"cash", "Cash"}, {"drugs", "Drugs"}, {"valuables", "Valuables"}, {"weapons", "Weapons"},
+    {"markers", "Dots on loot"}, {"dots", "Dots on the minimap"},
+    {"full_speed", "No slow motion"}, {"slow_driving", "But slow while driving"}, {"no_limit", "No time limit"}, {"hold", "Hold L3 + R3 to use"},
+    {"food_keep_focus", "Drains only in combat"},
+    {"food_buffs", "Buffs always on"}, {"food_no_hunger", "No hunger"},
+    {"radio_to_car", "Headphones to car"}, {"radio_to_earbuds", "Car to headphones"}, {"radio_stay_on", "Headphones stay on in cars"},
+    {"radio_keep_earbuds", "Headphones replace the car radio"},
+    {"raids_enabled", "No police"}, {"raids_notify", "Notify when a raid starts"},
+};
+bool same(pengvin_utf8_t a, const char* b) { return std::strlen(b) == a.len && !std::memcmp(b, a.data, a.len); }
+pengvin_utf8_t utf8(const char* s) { return {reinterpret_cast<const uint8_t*>(s), std::strlen(s)}; }
+void onHeading(uintptr_t, pengvin_config_id_t) noexcept {}
 pengvin_utf8_t labelFor(pengvin_utf8_t key, pengvin_utf8_t own) {
     for (const auto& l : kLabels)
-        if (std::strlen(l[0]) == key.len && !std::memcmp(l[0], key.data, key.len)) return {reinterpret_cast<const uint8_t*>(l[1]), std::strlen(l[1])};
+        if (same(key, l[0])) return utf8(l[1]);
     return own;
 }
 
@@ -53,16 +66,24 @@ struct Joined {
     }
 };
 
+void heading(pengvin_utf8_t key) {
+    for (const Heading& h : kHeadings)
+        if (same(key, h.before)) g_real->config.register_button(g_real->config.ctx, utf8(h.key), utf8(h.label), utf8(h.text), onHeading, 0);
+}
+
 pengvin_config_id_t regBool(uintptr_t ctx, pengvin_utf8_t key, pengvin_utf8_t label, pengvin_utf8_t text, bool def, pengvin_config_bool_fn fn, uintptr_t user) {
     const Joined k(g_part->key, key);
+    heading(k.text);
     return g_real->config.register_bool(ctx, k.text, labelFor(k.text, label), text, def, fn, user);
 }
 pengvin_config_id_t regInt(uintptr_t ctx, pengvin_utf8_t key, pengvin_utf8_t label, pengvin_utf8_t text, int64_t def, int64_t lo, int64_t hi, int64_t step, pengvin_config_int_fn fn, uintptr_t user) {
     const Joined k(g_part->key, key);
+    heading(k.text);
     return g_real->config.register_int(ctx, k.text, labelFor(k.text, label), text, def, lo, hi, step, fn, user);
 }
 pengvin_config_id_t regChoice(uintptr_t ctx, pengvin_utf8_t key, pengvin_utf8_t label, pengvin_utf8_t text, const pengvin_utf8_t* options, size_t n, uint32_t def, pengvin_config_choice_fn fn, uintptr_t user) {
     const Joined k(g_part->key, key);
+    heading(k.text);
     return g_real->config.register_choice(ctx, k.text, labelFor(k.text, label), text, options, n, def, fn, user);
 }
 

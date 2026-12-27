@@ -45,14 +45,14 @@ int main(int argc, char** argv) {
         return true;
     };
     host.hooks.stage_call = [](uintptr_t, uintptr_t site, uintptr_t target, pengvin_hook_callback_fn before, pengvin_hook_callback_fn after, uintptr_t, const uint64_t* g, bool skip) {
-        assert(site == host.title_base + 0x4C0C374 && target == host.title_base + 0x5123680 && !before && after && g && !*g && !skip);
+        assert((site == host.title_base + 0x4C0C374 || site == host.title_base + 0x1CF475A) && target == host.title_base + 0x5123680 && !before && after && g && !*g && !skip);
         asks = after, ++calls;
         return true;
     };
     host.natives.invoke = [](uint64_t, const uint64_t*, size_t, uint64_t*, size_t) { assert(!"no natives on unknown code"); return false; };
     host.memory.read = [](uintptr_t, uint8_t* out, size_t n) { ++reads; std::memset(out, 0xCC, n); return true; };
     host.memory.call_win64 = [](uintptr_t, const uint64_t*, size_t, uint64_t*, uint32_t*) { assert(!"no title calls on unknown code"); return false; };
-    assert(entry(&host, &cb) && cb.tick && bools == 4 && hooks == 1 && calls == 1 && *gate == 0);
+    assert(entry(&host, &cb) && cb.tick && bools == 4 && hooks == 1 && calls == 2 && *gate == 0);
     for (int f = 0; f < 90; ++f) cb.tick(cb.user, uint32_t(f), 1.0 / 30, f > 10);
     assert(reads == 1 && *gate == 0);  // the option is off: the hook never runs
     const uint64_t mine = 0x1234560;

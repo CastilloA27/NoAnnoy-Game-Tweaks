@@ -9,7 +9,8 @@ namespace {
 
 constexpr uint32_t kTitleTimestamp = 0x6AF783D4u, kTitleImageSize = 0x0B06D000u;  // title build 1.0.2.1
 constexpr uintptr_t kHasRadio = 0x5123680, kPlayerVehicle = 0xAB760C8;
-constexpr uintptr_t kScriptAsks = 0x4C0C374;  // the same question from a script; one takes the headphones off when the answer is yes
+// The same question from who takes the headphones off when the answer is yes: the title itself, getting in, and a script.
+constexpr uintptr_t kAsks[] = {0x1CF475A, 0x4C0C374};
 constexpr uint8_t kHasRadioHead[] = {0x48, 0x83, 0xEC, 0x28, 0x48, 0x85, 0xC9};
 
 const pengvin_host_api_t* g_host = nullptr;
@@ -35,8 +36,8 @@ void beforeHasRadio(uintptr_t, pengvin_regs_t* r) noexcept {
     if (r->rcx && r->rcx == *reinterpret_cast<const volatile uint64_t*>(g_host->title_base + kPlayerVehicle)) r->rcx = 0;
 }
 
-// Told there is no radio, the script leaves the headphones on. The title itself still mutes them for the car's radio.
-void afterScriptAsks(uintptr_t, pengvin_regs_t* r) noexcept { r->rax &= ~uint64_t(0xFF); }
+// Told there is no radio, they leave the headphones on. The title still mutes them for the car's radio.
+void afterAsks(uintptr_t, pengvin_regs_t* r) noexcept { r->rax &= ~uint64_t(0xFF); }
 
 void onBool(uintptr_t user, pengvin_config_id_t, bool value) noexcept { *reinterpret_cast<bool*>(user) = value; }
 
@@ -73,9 +74,9 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     if (build && !host->hooks.stage_entry(host->hooks.ctx, host->title_base + kHasRadio, kHasRadioHead, sizeof kHasRadioHead,
                                           beforeHasRadio, nullptr, 0, &g_keep))
         log("Seamless Radio: another mod has the title's radio check: \"Keep earbuds in\" won't work");
-    if (build && !host->hooks.stage_call(host->hooks.ctx, host->title_base + kScriptAsks, host->title_base + kHasRadio, nullptr,
-                                         afterScriptAsks, 0, &g_worn, false))
-        log("Seamless Radio: another mod has the scripts' radio check: headphones come off in cars, as usual");
+    for (uintptr_t site : kAsks)
+        if (build && !host->hooks.stage_call(host->hooks.ctx, host->title_base + site, host->title_base + kHasRadio, nullptr, afterAsks, 0, &g_worn, false))
+            log("Seamless Radio: another mod has a check for the car's radio: headphones may come off in cars, as usual");
     callbacks->tick = onTick;
     log(build ? "Seamless Radio " MOD_VERSION " loaded (game build 1.0.2.1)"
               : "Seamless Radio " MOD_VERSION " loaded, but this isn't game build 1.0.2.1: it stays off");

@@ -22,7 +22,7 @@ constexpr uint32_t kHash[4] = {0xF3992334, 0x5869FB39, 0x48548C26, 0x077E9145}; 
 enum { EARS, CAR };
 
 struct World {
-    bool playing = true, cutscene = false, scripted = false, owns = true, wearing = true, usingCar = false, seated = false, carRadio = true;
+    bool playing = true, cutscene = false, wearing = true, usingCar = false, seated = false, carRadio = true;
     bool routed = false, fail = false, stuck = false;
     int tunes[2] = {0, 0}, ons[2] = {0, 0}, offs = 0;
 } w;
@@ -39,8 +39,7 @@ bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t) {
         case 0x26A8372BB81C7A4Full: case 0xAD6886E212DF34E0ull: break;
         case 0x93551A734004CA67ull: v[0] = w.playing; break;
         case 0x5729033625EDA6F2ull: v[0] = w.cutscene; break;
-        case 0x621221D12B11A7C3ull: v[0] = w.scripted; break;
-        case 0xE5D157829F6B52FEull: assert(n == 3 && a[0] == 7); v[0] = w.usingCar ? 9 : 0; break;
+        case 0xE5D157829F6B52FEull: assert(n == 3 && a[0] == 7); v[0] = w.usingCar ? 9 : 0; v[1] = 0x1FFFF; break;
         case 0x124601077D955A79ull: assert(n == 2); v[0] = w.seated; break;
         case 0x31B01D2DA84EFE7Bull: assert(n == 3 && a[2] == 1); { const int e = a[0] == 9 ? CAR : EARS; ++w.ons[e]; if (!w.stuck) on(e) = 1; } break;
         case 0xE762788D92177600ull: assert(n == 3 && a[0] == 9); ++w.offs; on(CAR) = 0; break;
@@ -101,7 +100,7 @@ void reset() { w = {}; tune(EARS, 0); on(EARS) = 1; tune(CAR, 1); on(CAR) = 0; }
 // The title's part: the earbuds come out at the door and go back in once outside.
 void getIn(Radio& r) {
     w.usingCar = true; run(r, .8);
-    if (w.carRadio) { w.wearing = false; on(EARS) = 0; tune(EARS, 2); }
+    if (w.carRadio) on(EARS) = 0;  // muted by the title, but still on Jason's head
     run(r, .7);
     w.seated = true; run(r, .5);
 }
@@ -109,7 +108,6 @@ void getOut(Radio& r, bool engineFirst = false) {
     if (engineFirst) { on(CAR) = 0; run(r, .6); }
     w.seated = false; run(r, 1);
     w.usingCar = false; run(r, .3);
-    if (w.owns) w.wearing = true;
     run(r, 1);
 }
 }  // namespace
@@ -146,9 +144,9 @@ int main() {
         assert(!on(EARS));
     }
     {   // no earbuds owned; a bicycle; both directions off
-        reset(); w.owns = false;
+        reset(); w.wearing = false; on(EARS) = 0;
         Radio r(host());
-        run(r, 1); getIn(r); run(r, 1); getOut(r); run(r, 20);
+        run(r, 1); getIn(r); on(CAR) = 1; run(r, 1); getOut(r); run(r, 20);
         assert(w.tunes[EARS] == 0 && w.ons[EARS] == 0);
         w.wearing = true; run(r, 2); assert(w.tunes[EARS] == 0);  // put on much later: not our business
         reset(); w.carRadio = false;
@@ -156,16 +154,25 @@ int main() {
         assert(!w.tunes[CAR] && !w.tunes[EARS] && on(EARS) && tuned(EARS) == 0);
         reset(); r.set.toCar = r.set.toEars = false;
         run(r, 1); getIn(r); on(CAR) = 1; run(r, 2); getOut(r);
-        assert(!w.tunes[CAR] && !w.tunes[EARS] && !w.ons[CAR]);
+        assert(!w.tunes[CAR] && !w.tunes[EARS] && !w.ons[CAR] && !w.ons[EARS] && !w.offs);
     }
     {   // the story's radio, cutscenes and loading: hands off, and nothing remembered across them
         reset();
         Radio r(host());
-        run(r, 1); w.scripted = true; getIn(r); run(r, 2);
+        run(r, 1); w.cutscene = true; getIn(r); run(r, 2);
         assert(!w.tunes[CAR] && !w.ons[CAR]);
         reset(); run(r, 1); run(r, 1, false); getIn(r);
         reset(); run(r, 1); w.cutscene = true; run(r, .2); w.usingCar = w.seated = true; w.wearing = false; on(EARS) = 0; w.cutscene = false; run(r, 2);
         assert(!w.tunes[CAR]);
+    }
+    {   // the title switches the car's radio off just after getting in: on again
+        reset();
+        Radio r(host());
+        run(r, 1); getIn(r); run(r, .7);
+        assert(on(CAR)); on(CAR) = 0; run(r, 1);
+        assert(on(CAR));
+        run(r, 4); on(CAR) = 0; run(r, 2);  // later it is the player's doing
+        assert(!on(CAR));
     }
     {   // a car that won't take it is left alone after a while
         reset(); w.stuck = true;

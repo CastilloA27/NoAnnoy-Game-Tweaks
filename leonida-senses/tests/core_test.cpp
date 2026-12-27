@@ -36,10 +36,11 @@ struct World {
     uint64_t ped = 7;
     std::map<uint64_t, int> loot;          // object -> class
     std::map<uint32_t, uint64_t> parents;  // entity id -> parent
-    std::map<uint64_t, std::array<float, 8>> lit;  // entity -> mask
     std::set<int> blips;
-    int nextBlip = 1, submits = 0, users = 0, render = 0, on = 0, off = 0;
+    std::set<uint64_t> glow;
+    int nextBlip = 1, submits = 0, on = 0, off = 0;
     bool readOnlyTitle = true;
+    int writes = 0;
 } w;
 double now = 0;
 
@@ -84,9 +85,9 @@ bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t) {
             assert(n == 4 && a[2] % 16 == 0 && a[3] % 16 == 0);
             float p[4];
             std::memcpy(p, a, 16);
-            assert(std::fabs(p[1] - Y) < 1 && p[2] > Z);
+            assert(std::fabs(p[1] - Y) < 1 && p[2] > Z - 1);
             *reinterpret_cast<float*>(a[2]) = .5f + (p[0] - X) / 100;
-            *reinterpret_cast<float*>(a[3]) = .5f;
+            *reinterpret_cast<float*>(a[3]) = .5f - (p[2] - Z) / 100;
             v = 1;
             break;
         }
@@ -103,6 +104,7 @@ bool writeMem(uintptr_t p, const void* in, size_t n) {
     bool mine = false;  // only the two Focus values may ever be written
     for (auto& a : ability) mine = mine || p == addr(a) + 0x78 || p == addr(a) + 0xC4;
     assert(mine && n == 4);
+    ++w.writes;
     std::memcpy(reinterpret_cast<void*>(p), in, n);
     return true;
 }
@@ -110,19 +112,8 @@ bool win64(uintptr_t f, const uint64_t* a, size_t n, uint64_t* rax) {
     if (w.fail) return false;
     *rax = 0;
     switch (f - addr(img)) {
-        case 0x1479730: {
-            assert(n == 3 && a[0] == addr(img) + 0x8766950 && a[2] % 16 == 0);
-            auto* m = reinterpret_cast<uint8_t*>(a[2]);
-            assert(m[0x24] == 2 && at<float>(m, 0x20) == -1 && at<float>(m, 0x28) == -1 && m[0x30] == 0);
-            std::array<float, 8> v;
-            std::memcpy(v.data(), m, 32);
-            if (v[0] > 0) w.lit[a[1]] = v; else w.lit.erase(a[1]);
-            ++w.submits;
-            break;
-        }
-        case 0x2803FF0: assert(n == 2 && a[1] == 0x80 && !w.users); w.users = 1; break;
-        case 0x2805540: assert(n == 2 && a[1] == 0x80 && w.users); w.users = 0; break;
-        case 0x32A8860: assert(n == 2 && a[1] == 0x80); w.render = int(a[0]); break;
+        case 0xD0F070: assert(n == 3 && a[0] && a[1] <= 1 && a[2] == 5); if (a[1]) w.glow.insert(a[0]); else w.glow.erase(a[0]); ++w.submits; break;
+        case 0x35D52D0: assert(n == 1 && a[0] % 16 == 0); std::memcpy(img + 0x6B531E0, reinterpret_cast<void*>(a[0]), 16); break;
         case 0x51D0BC0: *rax = 0xAB00u | uint64_t(w.loot.at(a[0])); break;  // only the low byte counts
         case 0x526E340: *rax = *reinterpret_cast<uint64_t*>(a[0]) == w.ped ? addr(peds[0]) : 0; break;
         case 0x1248370: assert(a[0] == addr(peds[0])); *rax = addr(comp); break;
@@ -145,10 +136,8 @@ void head(uintptr_t rva, std::initializer_list<int> b) { size_t i = 0; for (int 
 void setup() {
     img = static_cast<uint8_t*>(mmap(nullptr, 0xB06D000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0));
     assert(img != MAP_FAILED);
-    head(0x1479730, {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xEC});
-    head(0x2803FF0, {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x50, 0x08});
-    head(0x2805540, {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC});
-    head(0x32A8860, {0x84, 0xC9, 0x74, 0x0A, 0x08, 0x15, 0xFD, 0xF8, 0x27, 0x05, 0xB0, 0x01});
+    head(0x35D52D0, {0xC5, 0xF8, 0x28, 0x01, 0xC5, 0xF8, 0x29, 0x05, 0x04, 0xDF, 0x57, 0x03});
+    head(0xD0F070, {0x84, 0xD2, 0x75, 0x0F, 0xC5, 0xF0, 0x57, 0xC9, 0x41, 0xB8, 0xFF, 0xFF});
     head(0x51D0BC0, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x48, 0x48, 0x85, 0xC9});
     head(0x2672220, {0x56, 0x48, 0x81, 0xEC, 0xC0, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x94, 0x24});
     head(0x526E340, {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x86, 0x8F, 0x1C, 0xFB, 0x48, 0x85});
@@ -188,8 +177,10 @@ void reset() {
     focusActive(0, false), focusActive(1, false);
     at<float>(ability[0], 0x78) = at<float>(ability[1], 0x78) = 0;
     countdown() = 30;
+    at<float>(img, 0x6B531E0) = at<float>(img, 0x6B531E4) = 0, at<float>(img, 0x6B531E8) = 1;
 }
 const Host host{call, readMem, writeMem, win64, query, 0, say};
+float* colour() { return &at<float>(img, 0x6B531E0); }
 Host real() { Host h = host; h.titleBase = addr(img); return h; }
 
 }  // namespace
@@ -200,35 +191,34 @@ int main() {
         reset();
         Senses m(real());
         uint8_t* cash = object(1, 2, 1); uint8_t* drugs = object(2, 4, 2); uint8_t* gun = object(3, 5, 3);
-        uint8_t* ring = object(4, 6, 8); uint8_t* farCash = object(5, 19, 1); object(6, 25, 1); object(7, 1, 0);
+        object(4, 6, 8); object(5, 19, 1); object(6, 25, 1); object(7, 1, 0);
         w.parents[at<uint32_t>(object(8, 2, 3), 0x9C)] = addr(peds[1]);   // in someone's hand
         w.parents[at<uint32_t>(object(9, 3, 1), 0x9C)] = addr(cars[0]);   // in a car
         w.parents[at<uint32_t>(object(10, 3, 1), 0x9C)] = addr(objects[7]);  // on a table
         run(m, 1);
-        assert(w.lit.size() == 6 && w.users && w.render);
-        assert(w.lit[addr(cash)][0] == .375f && w.lit[addr(cash)][3] == .125f);
-        assert(w.lit[addr(drugs)][1] > 0 && w.lit[addr(gun)][2] > 0 && w.lit[addr(ring)][5] > 0);
-        assert(w.lit[addr(farCash)][0] > 0 && w.lit[addr(farCash)][0] < .5f * w.lit[addr(cash)][0]);
+        assert(w.glow.size() == 6 && std::fabs(colour()[0] - .6f) < .01f && colour()[2] < .2f);
         assert(w.blips.size() == 6);
         Marker mk[12];
         assert(m.markers(mk, 12) == 6 && mk[0].x > .5f);
         const int steady = w.submits;  // nothing changes: nothing is sent again
         run(m, 2);
         assert(w.submits == steady);
+        m.set.brightness = 100; run(m, 1); assert(colour()[0] == 1);
         objectFlags[1] = 6u << 17 | 1;  // taken; its slot is reused by something else
         at<uint32_t>(objects[1], 0x9C) = makeId(4, 1, 6);
         w.loot[addr(cash)] = 0;
+        w.glow.erase(addr(cash));  // gone with the object
         run(m, 1);
         assert(w.blips.size() == 5 && m.markers(mk, 12) == 5);
         m.set.show[kDrugs] = false;
         run(m, 1);
-        assert(!w.lit.count(addr(drugs)) && w.blips.size() == 4);
+        assert(!w.glow.count(addr(drugs)) && w.blips.size() == 4);
         m.set.dots = m.set.markers = false;
         run(m, 1);
-        assert(w.blips.empty() && m.markers(mk, 12) == 0 && w.lit.count(addr(gun)));
+        assert(w.blips.empty() && m.markers(mk, 12) == 0 && w.glow.count(addr(gun)));
         m.set.outlines = false;
         run(m, 1);
-        assert(!w.lit.count(addr(gun)) && !w.users && !w.render);
+        assert(w.glow.empty() && colour()[0] == 0 && colour()[2] == 1);  // the title's colour is back
     }
     {   // doors and usable things from Focus's list; loot on it keeps its colour; stale ids and people skipped
         reset();
@@ -237,20 +227,51 @@ int main() {
         focusTarget(0, at<uint32_t>(door, 0x9C)); focusTarget(1, at<uint32_t>(cash, 0x9C)); focusTarget(2, at<uint32_t>(away, 0x9C));
         focusTarget(3, makeId(4, 1, 4)); focusTarget(4, makeId(3, 1, 1)); focusTarget(5, 0xFFFFFFFF); focusTarget(6, makeId(4, 120, 1));
         run(m, 1);
-        assert(w.lit.size() == 2 && w.lit[addr(door)][3] == 0 && w.lit[addr(cash)][3] > 0 && w.blips.size() == 1);
+        assert(w.glow.size() == 2 && w.glow.count(addr(door)) && w.glow.count(addr(cash)) && w.blips.size() == 1);
         // fight, car, cutscene, Focus: all gone, and back afterwards
         for (int k = 0; k < 5; ++k) {
             w.combat = k == 0; w.attackers = k == 1; w.driving = k == 2; w.cutscene = k == 3; focusActive(1, k == 4);
             run(m, 1);
             Marker mk[4];
-            assert(w.lit.empty() && w.blips.empty() && !w.users && !w.render && m.markers(mk, 4) == 0);
+            assert(w.glow.empty() && w.blips.empty() && colour()[2] == 1 && m.markers(mk, 4) == 0);
             w.combat = w.driving = w.cutscene = false; w.attackers = 0; focusActive(1, false);
             run(m, 4);
-            assert(w.lit.size() == 2 && w.users);
+            assert(w.glow.size() == 2 && colour()[2] < 1);
         }
         const int before = w.submits;  // loading: the old entities are never touched again
         run(m, .5, false, false, false);
-        assert(w.submits == before && !w.users);
+        assert(w.submits == before && colour()[2] == 1);
+    }
+    {   // outlines: around the object's own box, turned with it; the sweep stays off
+        reset();
+        Senses m(real());
+        m.set.style = kOutline;
+        uint8_t* o = object(1, 2, 1);
+        alignas(16) static uint8_t model[0x100];
+        for (int k = 0; k < 3; ++k) at<float>(model, 0x30 + 4 * size_t(k)) = k ? -.25f : -1, at<float>(model, 0x40 + 4 * size_t(k)) = k ? .25f : 1;
+        at<uint64_t>(o, 0x20) = addr(model);
+        for (int k = 0; k < 3; ++k) at<float>(o, 0x40 + 20 * size_t(k)) = 1;
+        run(m, 1);
+        Shape s[4];
+        assert(m.shapes(s, 4) == 1 && s[0].hulls == 4 && w.glow.empty() && colour()[2] == 1);
+        assert(std::fabs(s[0].at[1][0] - s[0].at[0][0] - .02f) < .001f && std::fabs(s[0].at[0][1] - s[0].at[4][1] - .005f) < .001f);
+        m.set.style = kSweepOutline; run(m, 1); assert(m.shapes(s, 4) == 1 && w.glow.size() == 1);
+        m.set.style = kSweep; run(m, 1); assert(m.shapes(s, 4) == 0 && w.glow.size() == 1);
+        m.set.style = kBox; w.driving = true; run(m, 1); assert(m.shapes(s, 4) == 0 && w.glow.empty());
+        std::memset(o + 0x20, 0, 8);
+        w.driving = false; run(m, 1); assert(m.shapes(s, 4) == 0);  // no model: nothing
+    }
+    {   // every switch off: the game is as it was, in and out of Focus
+        reset();
+        Senses m(real());
+        m.set.outlines = m.set.markers = m.set.dots = m.set.fullSpeed = m.set.noLimit = m.set.hold = false;
+        object(1, 2, 1);
+        run(m, 1);
+        focusActive(1, true);
+        run(m, 1, true);
+        run(m, 1);
+        Marker mk[4];
+        assert(!w.submits && colour()[2] == 1 && !w.writes && !w.on && !w.off && w.blips.empty() && !m.markers(mk, 4));
     }
     {   // speed: full on foot, slow driving by default, slow in fights; the title's own values come back
         reset();
@@ -311,7 +332,7 @@ int main() {
         run(failing, 3);
         w.fail = false;
         run(failing, 1);
-        assert(w.submits == 0 && !w.users);
+        assert(w.submits == 0);
     }
     std::puts("core_test: ok");
 }

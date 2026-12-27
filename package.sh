@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds, tests and packs one mod's release archive into dist/. Usage: ./package.sh no-raid-cops|well-fed|leonida-senses|seamless-radio
+# Builds, tests and packs one mod's release archive into dist/. Usage: ./package.sh noannoy|no-raid-cops|well-fed|leonida-senses|seamless-radio
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
 cd "$root/${1:?usage: package.sh MOD_FOLDER}"

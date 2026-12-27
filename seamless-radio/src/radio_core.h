@@ -15,6 +15,7 @@ struct Host {
 
 struct Settings {
     bool toCar = true, toEars = true;
+    bool stayOn = true;     // headphones stay on the character's head in cars (the front end's too)
     bool keepEars = false;  // earbuds stay in, the car's radio stays off (the front end hooks the title for it)
 };
 
@@ -23,13 +24,13 @@ public:
     explicit Radio(const Host& host) : h_(host) {}
     Settings set;
     void tick(double now, bool ready);
-    bool wearing() const { return wearing_; }
+    bool wearing() const { return wearing_; }  // headphones or earbuds
 
     static constexpr double kFresh = 4.0;    // what was playing this long ago still counts as playing at the door
     static constexpr double kSwitchedOff = 1.5;  // silent this long: the player turned it off, so nothing is carried
     static constexpr double kGiveUp = 15.0;  // no earbuds, no engine: leave it
     static constexpr double kRetry = 0.25;
-    static constexpr double kSettled = 0.5;  // right station and on for this long: handed over, hands off
+    static constexpr double kSettled = 2.0;  // right station and on for this long, seated: handed over. The title may switch a car's radio off just after
 
 private:
     struct Set { uintptr_t emitter = 0, station = 0; uint32_t hash = 0; bool on = false; };
@@ -51,6 +52,7 @@ private:
     Host h_;
     int engine_ = -1;
     unsigned faults_ = 0;
+    int state_ = -1;
     bool wearing_ = false, wasUsing_ = false, wasSeated_ = false;
     uint64_t ped_[2] = {0, 0};
     Heard ears_, car_;

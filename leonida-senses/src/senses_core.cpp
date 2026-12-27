@@ -1,5 +1,6 @@
 #include "senses_core.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -29,6 +30,7 @@ constexpr uint64_t BLIP_ADD_MODIFIER = 0x40E921D099D2C9B5ull;             // [2]
 constexpr uint64_t SET_BLIP_SCALE = 0x84D05DA82C78BBE9ull;                // [2] blip, float
 constexpr uint64_t REMOVE_BLIP = 0xB8555AB50D3C3625ull;                   // [1] Blip*
 
+
 constexpr uint32_t blipStyle(const char* s) {  // joaat
     uint32_t h = 0;
     for (; *s; ++s) { h += uint8_t(*s); h += h << 10; h ^= h >> 6; }
@@ -42,23 +44,20 @@ static_assert(blipStyle("blip_style_debug_pink") == 0x9A7FB0BFu, "the hash");
 
 // Title functions (RVA, first bytes), checked once before any is used.
 struct Fn { uintptr_t rva; uint8_t head[12]; };
-constexpr Fn kSubmit = {0x1479730, {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xEC}};       // (outlines, entity, Mask*)
-constexpr Fn kAddUser = {0x2803FF0, {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x50, 0x08}};      // (outlines, user bit)
-constexpr Fn kRemoveUser = {0x2805540, {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC}};   // (outlines, user bit)
-constexpr Fn kRenderUser = {0x32A8860, {0x84, 0xC9, 0x74, 0x0A, 0x08, 0x15, 0xFD, 0xF8, 0x27, 0x05, 0xB0, 0x01}};   // (on, user bit)
+constexpr Fn kHighlight = {0xD0F070, {0x84, 0xD2, 0x75, 0x0F, 0xC5, 0xF0, 0x57, 0xC9, 0x41, 0xB8, 0xFF, 0xFF}};    // (entity, on, priority): a sweep of light over it
+constexpr Fn kGlowColour = {0x35D52D0, {0xC5, 0xF8, 0x28, 0x01, 0xC5, 0xF8, 0x29, 0x05, 0x04, 0xDF, 0x57, 0x03}};   // (const float[4]): one for all of them
 constexpr Fn kLootClass = {0x51D0BC0, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x48, 0x48, 0x85, 0xC9}};    // (object) -> class
 constexpr Fn kQuery = {0x2672220, {0x56, 0x48, 0x81, 0xEC, 0xC0, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x94, 0x24}};
 constexpr Fn kPedFromHandle = {0x526E340, {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x86, 0x8F, 0x1C, 0xFB, 0x48, 0x85}}; // (&Ped) -> CPed*
 constexpr Fn kAbilityComp = {0x1248370, {0x48, 0x85, 0xC9, 0x74, 0x0B, 0x8B, 0x89, 0x9C, 0x00, 0x00, 0x00, 0xE9}};  // (CPed*) -> comp
 constexpr Fn kAttachedTo = {0x4DE6230, {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x17, 0x00, 0x00, 0x00, 0x48, 0x85, 0xC0}};  // (entity id) -> parent
 constexpr Fn kSpeed = {0xC4AB10, {0x56, 0x57, 0x48, 0x83, 0xEC, 0x38, 0xC5, 0xF8, 0x29, 0x74, 0x24, 0x20}};         // reads kSpeedAt
-constexpr Fn kAll[] = {kSubmit, kAddUser, kRemoveUser, kRenderUser, kLootClass, kQuery, kPedFromHandle,
+constexpr Fn kAll[] = {kHighlight, kGlowColour, kLootClass, kQuery, kPedFromHandle,
                        kAbilityComp, kAttachedTo, kSpeed};
 
-constexpr uintptr_t kOutlines = 0x8766950;     // the outline manager
+constexpr uintptr_t kGlowColourAt = 0x6B531E0; // what kGlowColour sets
 constexpr uintptr_t kPools = 0xABBE7C0;        // entity pools by type
 constexpr uintptr_t kFocusTargets = 0x9E24F60; // what Focus may highlight: a component pool, entity id first
-constexpr uint64_t kUser = 0x80;               // outline user bit; the title has 0x01 to 0x40
 constexpr uint32_t kNoSlot = 0x1FFFF;
 
 // Ability object: vtable, then
@@ -66,20 +65,8 @@ constexpr uintptr_t kSpeedOverride = 0x78;     // a time scale above 0 replaces 
 constexpr uintptr_t kActiveFlags = 0xA9, kCountdown = 0xC4;
 constexpr uintptr_t kAbilityVtable[2] = {0x62F8CA0, 0x62F94E0};  // slot 0: aiming Focus, slot 1: exploring and driving
 
-struct alignas(16) Mask {   // what the outline routine reads
-    float rgba[4], extra[4];
-    float through = -1;     // below 0: leave as it is
-    uint8_t mode = 2, pad[3] = {0, 0, 0};  // 2: queued under the manager's lock, drawn by its own update
-    float speed = -1;
-    uint32_t fade = 0;
-    uint8_t keep = 0, pad2[15] = {};
-};
-static_assert(offsetof(Mask, through) == 0x20 && offsetof(Mask, mode) == 0x24 && offsetof(Mask, speed) == 0x28 &&
-              offsetof(Mask, keep) == 0x30, "layout");
-
-// Focus's own colour profiles.
-constexpr float kColour[kKinds][5] = {  // rgba, then the second extra
-    {.75f, 0, 0, 0, 0}, {.75f, 0, 0, .25f, 0}, {.75f, .25f, .1f, 0, 0}, {.75f, 0, 0, 0, .35f}, {.75f, 0, .35f, 0, 0}};
+constexpr uintptr_t kModel = 0x20, kMatrix = 0x40;            // of an entity: its model, its axes (three float[4])
+constexpr uintptr_t kModelMin = 0x30, kModelMax = 0x40;       // of a model
 
 struct Pool { uint64_t data; uint32_t stride, count; uint8_t rest[24]; uint64_t flags; uint32_t mask; };
 static_assert(offsetof(Pool, flags) == 0x28 && offsetof(Pool, mask) == 0x30, "layout");
@@ -208,7 +195,7 @@ void Senses::poll(double now) {
 }
 
 void Senses::tick(double now, bool ready, bool chord, bool key) {
-    markerCount_ = 0;
+    markerCount_ = shapeCount_ = 0;
     if (!ready) {  // loading: the world, and everything outlined in it, is gone
         clear(false);
         ped_ = {};
@@ -235,6 +222,7 @@ void Senses::tick(double now, bool ready, bool chord, bool key) {
         scan(now);
     }
     if (set.markers) project();
+    if (set.outlines && set.style != kSweep) projectShapes();
 }
 
 // ---- Focus
@@ -301,32 +289,38 @@ void Senses::focus(double now, bool chord, bool key) {
 // ---- outlines
 
 void Senses::drawing(bool on) {
-    if (on == drawing_) return;
-    const uint64_t users[2] = {h_.titleBase + kOutlines, kUser}, render[2] = {on, kUser};
+    alignas(16) float c[4] = {};
+    if (on) {
+        if (!drawing_ && !h_.read(h_.titleBase + kGlowColourAt, titleColour_, sizeof titleColour_)) return;
+        const float b = float(set.brightness < 10 ? 10 : set.brightness > 100 ? 100 : set.brightness) / 100.f;
+        for (int i = 0; i < 3; ++i) c[i] = set.sweep[i] * b;
+        if (drawing_ && !std::memcmp(c, colour_, sizeof colour_)) return;
+        std::memcpy(colour_, c, sizeof colour_);
+    } else {
+        if (!drawing_) return;
+        std::memcpy(c, titleColour_, sizeof c);
+    }
+    const uint64_t a = reinterpret_cast<uintptr_t>(c);
     bool ok = true;
-    win64(on ? kAddUser.rva : kRemoveUser.rva, users, 2, ok);
-    win64(kRenderUser.rva, render, 2, ok);
+    win64(kGlowColour.rva, &a, 1, ok);
     drawing_ = on;
 }
 
-void Senses::outline(Target& t, float strength) {
-    if (std::fabs(strength - t.shown) < 0.02f && (strength > 0 || t.shown == 0)) return;
-    t.shown = strength;
+void Senses::outline(Target& t, bool on) {
+    if (on == t.shown) return;
+    t.shown = on;
     Entity e;
     if (!entityById(t.id, e)) return;
-    Mask m{};
-    for (int i = 0; i < 4; ++i) m.rgba[i] = kColour[t.kind][i] * strength;
-    m.extra[1] = kColour[t.kind][4] * strength;
-    const uint64_t a[3] = {h_.titleBase + kOutlines, e.at, reinterpret_cast<uintptr_t>(&m)};
+    const uint64_t a[3] = {e.at, on, 5};
     bool ok = true;
-    win64(kSubmit.rva, a, 3, ok);
+    win64(kHighlight.rva, a, 3, ok);
 }
 
 // WORLD false: the entities are gone with the old world, so nothing is touched but our own books and the user bit.
 void Senses::clear(bool world) {
     for (int i = 0; i < count_; ++i) {
         if (world) {
-            outline(targets_[i], 0);
+            outline(targets_[i], false);
             dropDot(targets_[i]);
         }
     }
@@ -356,7 +350,6 @@ void Senses::offer(const Entity& e, Kind kind, float range) {
         t->kind = kind;
     } else if (t->kind != kind) {
         t->kind = kind;
-        t->shown = -1;
         dropDot(*t);
     }
     t->seen = true;
@@ -391,7 +384,7 @@ void Senses::scan(double) {
         else if (c == 5 || c == 7 || c == 8) offer(e, kValuables, range);
     }
 
-    // Doors and usable things: the list Focus itself goes through.
+    // Doors and usable things: the list Focus itself goes through. Buildings on it (for their ladders) would glow whole.
     uint64_t at = 0;
     Pool p;
     if (set.show[kUsable] && h_.read(h_.titleBase + kFocusTargets, &at, 8) && at && h_.read(uintptr_t(at), &p, sizeof p) &&
@@ -400,7 +393,7 @@ void Senses::scan(double) {
             uint32_t f = 0, id = 0;
             Entity e;
             if (!h_.read(uintptr_t(p.flags) + 4 * i, &f, 4) || (f & p.mask) != p.mask ||
-                !h_.read(uintptr_t(p.data) + uintptr_t(i) * p.stride, &id, 4) || !entityById(id, e) || e.type == 3)
+                !h_.read(uintptr_t(p.data) + uintptr_t(i) * p.stride, &id, 4) || !entityById(id, e) || e.type == 1 || e.type == 3)
                 continue;
             ++listed;
             offer(e, kUsable, range < kUsableRange ? range : kUsableRange);
@@ -409,18 +402,14 @@ void Senses::scan(double) {
 
     for (int i = 0; i < count_;) {  // gone, taken or out of range
         if (targets_[i].seen) { ++i; continue; }
-        outline(targets_[i], 0);
+        outline(targets_[i], false);
         dropDot(targets_[i]);
         targets_[i] = targets_[--count_];
     }
     if (engine_ != 1) return;
-    const bool draw = set.outlines && count_ > 0;
+    const bool draw = set.outlines && count_ > 0 && (set.style == kSweep || set.style == kSweepOutline);
     if (draw) drawing(true);
-    const float full = float(set.brightness < 5 ? 5 : set.brightness > 100 ? 100 : set.brightness) / 100.f;
-    for (int i = 0; i < count_; ++i) {  // full within half the range, down to a quarter at its edge
-        const float far = targets_[i].dist > .5f ? (targets_[i].dist - .5f) * 2 : 0;
-        outline(targets_[i], draw ? full * (1 - .75f * far) : 0);
-    }
+    for (int i = 0; i < count_; ++i) outline(targets_[i], draw);
     if (!draw) drawing(false);
     syncDots();
 
@@ -442,18 +431,68 @@ int Senses::markers(Marker* out, int cap) const {
     return n;
 }
 
+int Senses::shapes(Shape* out, int cap) const {
+    const int n = shapeCount_ < cap ? shapeCount_ : cap;
+    std::memcpy(out, shapes_, size_t(n) * sizeof(Shape));
+    return n;
+}
+
+bool Senses::onScreen(const Vec& v, float& sx, float& sy) {
+    alignas(16) const float at[4] = {v.x, v.y, v.z, 0};
+    alignas(16) float x[4] = {-1, 0, 0, 0}, y[4] = {-1, 0, 0, 0};
+    uint64_t a[4];
+    std::memcpy(a, at, 16);
+    a[2] = reinterpret_cast<uintptr_t>(x);
+    a[3] = reinterpret_cast<uintptr_t>(y);
+    if (!flag(GET_SCREEN_COORD, a, 4)) return false;
+    sx = x[0], sy = y[0];
+    return sx >= 0 && sx <= 1 && sy >= 0 && sy <= 1;
+}
+
+void Senses::projectShapes() {
+    for (int i = 0; i < count_ && shapeCount_ < kMaxShapes; ++i) {
+        const Target& t = targets_[i];
+        Entity e;
+        uint64_t model = 0;
+        float m[3][4], lo[3], hi[3];
+        if (!entityById(t.id, e) || !h_.read(e.at + kModel, &model, 8) || !model || !h_.read(e.at + kMatrix, m, sizeof m) ||
+            !h_.read(uintptr_t(model) + kModelMin, lo, sizeof lo) || !h_.read(uintptr_t(model) + kModelMax, hi, sizeof hi))
+            continue;
+        bool ok = true;
+        for (int k = 0; k < 3; ++k) ok = ok && hi[k] > lo[k] && hi[k] - lo[k] < 12;
+        Shape& s = shapes_[shapeCount_];
+        for (int c = 0; c < 8 && ok; ++c) {  // partly off screen: not drawn
+            const float l[3] = {c & 1 ? hi[0] : lo[0], c & 2 ? hi[1] : lo[1], c & 4 ? hi[2] : lo[2]};
+            const Vec v = {e.pos.x + l[0] * m[0][0] + l[1] * m[1][0] + l[2] * m[2][0],
+                           e.pos.y + l[0] * m[0][1] + l[1] * m[1][1] + l[2] * m[2][1],
+                           e.pos.z + l[0] * m[0][2] + l[1] * m[1][2] + l[2] * m[2][2]};
+            ok = onScreen(v, s.at[c][0], s.at[c][1]);
+        }
+        if (!ok) continue;
+        uint8_t p[8] = {0, 1, 2, 3, 4, 5, 6, 7}, h[17];
+        std::sort(p, p + 8, [&](uint8_t a, uint8_t b) { return s.at[a][0] != s.at[b][0] ? s.at[a][0] < s.at[b][0] : s.at[a][1] < s.at[b][1]; });
+        const auto turn = [&](uint8_t a, uint8_t b, uint8_t c) {
+            return (s.at[b][0] - s.at[a][0]) * (s.at[c][1] - s.at[a][1]) - (s.at[b][1] - s.at[a][1]) * (s.at[c][0] - s.at[a][0]);
+        };
+        int n = 0;  // monotone chain: one side, then the other
+        for (int k = 0; k < 8; h[n++] = p[k++]) while (n >= 2 && turn(h[n - 2], h[n - 1], p[k]) <= 0) --n;
+        const int side = n + 1;
+        for (int k = 6; k >= 0; h[n++] = p[k--]) while (n >= side && turn(h[n - 2], h[n - 1], p[k]) <= 0) --n;
+        s.hulls = std::min(n - 1, 8);
+        std::memcpy(s.hull, h, size_t(s.hulls));
+        s.alpha = 1 - .6f * t.dist;
+        s.kind = t.kind;
+        ++shapeCount_;
+    }
+}
+
 void Senses::project() {
     for (int i = 0; i < count_ && markerCount_ < kMaxMarkers; ++i) {
         const Target& t = targets_[i];
         if (t.kind == kUsable) continue;
-        alignas(16) const float at[4] = {t.pos.x, t.pos.y, t.pos.z + .25f, 0};
-        alignas(16) float x[4] = {-1, 0, 0, 0}, y[4] = {-1, 0, 0, 0};
-        uint64_t a[4];
-        std::memcpy(a, at, 16);
-        a[2] = reinterpret_cast<uintptr_t>(x);
-        a[3] = reinterpret_cast<uintptr_t>(y);
-        if (!flag(GET_SCREEN_COORD, a, 4) || !(x[0] > .02f && x[0] < .98f && y[0] > .02f && y[0] < .98f)) continue;
-        markers_[markerCount_++] = {x[0], y[0], 1 - .6f * t.dist, t.kind};
+        float x, y;
+        if (!onScreen({t.pos.x, t.pos.y, t.pos.z + .25f}, x, y) || !(x > .02f && x < .98f && y > .02f && y < .98f)) continue;
+        markers_[markerCount_++] = {x, y, 1 - .6f * t.dist, t.kind};
     }
 }
 

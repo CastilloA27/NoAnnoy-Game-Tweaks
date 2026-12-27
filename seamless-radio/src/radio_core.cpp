@@ -17,7 +17,6 @@ constexpr uint64_t GET_VEHICLE_PED_IS_USING = 0xE5D157829F6B52FEull;      // [3]
 constexpr uint64_t IS_PED_SITTING_IN_ANY_VEHICLE = 0x124601077D955A79ull; // [2] ped -> BOOL
 constexpr uint64_t TURN_ENTITY_RADIO_ON = 0x31B01D2DA84EFE7Bull;          // [3] entity, BOOL -> BOOL
 constexpr uint64_t TURN_ENTITY_RADIO_OFF = 0xE762788D92177600ull;         // [3] entity, BOOL -> BOOL
-constexpr uint64_t IS_SCRIPTED_CAR_RADIO_OVERRIDE_ACTIVE = 0x621221D12B11A7C3ull;  // [0] -> BOOL
 
 // Title functions (RVA, first bytes), checked once before any is used.
 struct Fn { uintptr_t rva; uint8_t head[12]; };
@@ -158,10 +157,14 @@ void Radio::work(Handover& h, uintptr_t entity, const uint64_t handle[2], bool m
     const bool right = s.station == h.what.station;
     if (right && s.on) {
         if (h.playing < 0) h.playing = now;
-        if (h.good < 0) h.good = now;
+        if (h.good < 0 || !mayPlay) h.good = now;
         if (now - h.good < kSettled) return;
         say("Seamless Radio: %s took over after %.2f s (%.2f s since the last one stopped), tuned %d times", where,
             h.playing - h.since, h.playing - h.what.at, h.tunes);
+        h.active = false;
+        return;
+    }
+    if (h.good >= 0 && mayPlay && s.on) {  // it was playing, and now another station is: the player's choice
         h.active = false;
         return;
     }
@@ -190,13 +193,13 @@ void Radio::tick(double now, bool ready) {
         ped_[0] = ped[0], ped_[1] = ped[1];
     }
     const uint64_t player = uint32_t(native(GET_PLAYER_INDEX));
-    if (!(ped[0] || ped[1]) || !flag(IS_PLAYER_PLAYING, &player, 1) || flag(IS_CUTSCENE_PLAYING) ||
-        flag(IS_PLAYER_SWITCH_IN_PROGRESS) || flag(IS_SCRIPTED_CAR_RADIO_OVERRIDE_ACTIVE))
+    if (!ped[0] || !flag(IS_PLAYER_PLAYING, &player, 1) || flag(IS_CUTSCENE_PLAYING) ||
+        flag(IS_PLAYER_SWITCH_IN_PROGRESS))
         return forget();  // the story has the radio
 
     const uint64_t u[3] = {ped[0], ped[1], 0};
     h_.call(GET_VEHICLE_PED_IS_USING, u, 3, car, 2);
-    const bool using_ = car[0] || car[1], seated = using_ && flag(IS_PED_SITTING_IN_ANY_VEHICLE, ped, 2);
+    const bool using_ = car[0] != 0, seated = using_ && flag(IS_PED_SITTING_IN_ANY_VEHICLE, ped, 2);
     uint64_t pedAt = 0, carAt = 0;
     h_.read(h_.titleBase + kPlayerPed, &pedAt, 8);
     if (using_) h_.read(h_.titleBase + kPlayerVehicle, &carAt, 8);
@@ -204,6 +207,12 @@ void Radio::tick(double now, bool ready) {
     const bool hasRadio = carAt && (win64(kHasRadio.rva, &carAt, 1, ok) & 0xFF);
     wearing_ = win64(kWearing.rva, nullptr, 0, ok) & 0xFF;
     if (engine_ != 1) return forget();
+    const int state = using_ | seated << 1 | hasRadio << 2 | wearing_ << 3;
+    if (state != state_) {
+        state_ = state;
+        say("Seamless Radio: %s, headphones %s", !using_ ? "on foot" : !seated ? "at the door" : hasRadio ? "in a car with a radio" : "in a vehicle without a radio",
+            wearing_ ? "on" : "off");
+    }
 
     if (set.keepEars && wearing_ && seated) {  // bikes work like this anyway: the title gives their radio's place to the earbuds
         const Set s = look(uintptr_t(carAt));

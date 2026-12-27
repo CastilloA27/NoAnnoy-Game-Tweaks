@@ -9,7 +9,8 @@
 #include "pengvin_mod.h"
 
 namespace {
-int bools = 0, hooks = 0, reads = 0;
+int bools = 0, hooks = 0, calls = 0, reads = 0;
+pengvin_hook_callback_fn asks = nullptr;
 pengvin_hook_callback_fn hook = nullptr;
 const uint64_t* gate = nullptr;
 }  // namespace
@@ -37,16 +38,21 @@ int main(int argc, char** argv) {
         assert(fn && user);
         return pengvin_config_id_t(++bools);
     };
-    host.config.get_bool = [](uintptr_t, pengvin_config_id_t id) { return id < 3; };
+    host.config.get_bool = [](uintptr_t, pengvin_config_id_t id) { return id < 4; };
     host.hooks.stage_entry = [](uintptr_t, uintptr_t a, const uint8_t* e, size_t n, pengvin_hook_callback_fn before, pengvin_hook_callback_fn after, uintptr_t, const uint64_t* g) {
         assert(a == host.title_base + 0x5123680 && n == 7 && e[0] == 0x48 && before && !after && g);
         hook = before, gate = g, ++hooks;
         return true;
     };
+    host.hooks.stage_call = [](uintptr_t, uintptr_t site, uintptr_t target, pengvin_hook_callback_fn before, pengvin_hook_callback_fn after, uintptr_t, const uint64_t* g, bool skip) {
+        assert(site == host.title_base + 0x4C0C374 && target == host.title_base + 0x5123680 && !before && after && g && !*g && !skip);
+        asks = after, ++calls;
+        return true;
+    };
     host.natives.invoke = [](uint64_t, const uint64_t*, size_t, uint64_t*, size_t) { assert(!"no natives on unknown code"); return false; };
     host.memory.read = [](uintptr_t, uint8_t* out, size_t n) { ++reads; std::memset(out, 0xCC, n); return true; };
     host.memory.call_win64 = [](uintptr_t, const uint64_t*, size_t, uint64_t*, uint32_t*) { assert(!"no title calls on unknown code"); return false; };
-    assert(entry(&host, &cb) && cb.tick && bools == 3 && hooks == 1 && *gate == 0);
+    assert(entry(&host, &cb) && cb.tick && bools == 4 && hooks == 1 && calls == 1 && *gate == 0);
     for (int f = 0; f < 90; ++f) cb.tick(cb.user, uint32_t(f), 1.0 / 30, f > 10);
     assert(reads == 1 && *gate == 0);  // the option is off: the hook never runs
     const uint64_t mine = 0x1234560;
@@ -54,5 +60,6 @@ int main(int argc, char** argv) {
     pengvin_regs_t r{};
     r.rcx = mine, hook(0, &r), assert(r.rcx == 0);          // the player's vehicle: "no vehicle, no radio"
     r.rcx = mine + 8, hook(0, &r), assert(r.rcx == mine + 8);  // anyone else's: untouched
+    r.rax = 0xFF01, asks(0, &r), assert(r.rax == 0xFF00);
     std::puts("pengvin_load_test: ok");
 }

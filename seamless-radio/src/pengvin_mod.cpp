@@ -9,12 +9,14 @@ namespace {
 
 constexpr uint32_t kTitleTimestamp = 0x6AF783D4u, kTitleImageSize = 0x0B06D000u;  // title build 1.0.2.1
 constexpr uintptr_t kHasRadio = 0x5123680, kPlayerVehicle = 0xAB760C8;
+constexpr uintptr_t kScriptAsks = 0x4C0C374;  // the same question from a script; one takes the headphones off when the answer is yes
 constexpr uint8_t kHasRadioHead[] = {0x48, 0x83, 0xEC, 0x28, 0x48, 0x85, 0xC9};
 
 const pengvin_host_api_t* g_host = nullptr;
 radio::Radio* g_mod = nullptr;
 double g_now = 0;
-uint64_t g_keep = 0;  // the hook's gate: earbuds in, and the option on
+uint64_t g_keep = 0;  // gate: earbuds in, and the option to keep them playing on
+uint64_t g_worn = 0;  // gate: earbuds in, and the option to leave them on
 
 bool callNative(uint64_t id, const uint64_t* args, size_t argc, uint64_t* ret, size_t retc) {
     uint64_t scratch[2];
@@ -33,12 +35,17 @@ void beforeHasRadio(uintptr_t, pengvin_regs_t* r) noexcept {
     if (r->rcx && r->rcx == *reinterpret_cast<const volatile uint64_t*>(g_host->title_base + kPlayerVehicle)) r->rcx = 0;
 }
 
+// Told there is no radio, the script leaves the headphones on. The title itself still mutes them for the car's radio.
+void afterScriptAsks(uintptr_t, pengvin_regs_t* r) noexcept { r->rax &= ~uint64_t(0xFF); }
+
 void onBool(uintptr_t user, pengvin_config_id_t, bool value) noexcept { *reinterpret_cast<bool*>(user) = value; }
 
 void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
     g_now += dt;
     g_mod->tick(g_now, ready);
-    __atomic_store_n(&g_keep, uint64_t(ready && g_mod->set.keepEars && g_mod->wearing()), __ATOMIC_RELAXED);
+    const auto& s = g_mod->set;
+    __atomic_store_n(&g_worn, uint64_t(ready && g_mod->wearing() && (s.stayOn || s.keepEars)), __ATOMIC_RELAXED);
+    __atomic_store_n(&g_keep, uint64_t(ready && s.keepEars && g_mod->wearing()), __ATOMIC_RELAXED);
 }
 
 void addBool(const char* key, const char* label, const char* text, bool& value) {
@@ -61,10 +68,14 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     g_mod = &mod;
     addBool("to_car", "Earbuds to car", "Getting in, the car's radio takes over the station your earbuds were playing.", mod.set.toCar);
     addBool("to_earbuds", "Car to earbuds", "Getting out, your earbuds take over the car's station. Needs earbuds or headphones on your character.", mod.set.toEars);
+    addBool("stay_on", "Headphones stay on", "Your character no longer takes headphones off in cars. The car's radio still plays.", mod.set.stayOn);
     addBool("keep_earbuds", "Keep earbuds in", "Your earbuds stay in and keep playing in cars, and the car's radio stays off.", mod.set.keepEars);
     if (build && !host->hooks.stage_entry(host->hooks.ctx, host->title_base + kHasRadio, kHasRadioHead, sizeof kHasRadioHead,
                                           beforeHasRadio, nullptr, 0, &g_keep))
         log("Seamless Radio: another mod has the title's radio check: \"Keep earbuds in\" won't work");
+    if (build && !host->hooks.stage_call(host->hooks.ctx, host->title_base + kScriptAsks, host->title_base + kHasRadio, nullptr,
+                                         afterScriptAsks, 0, &g_worn, false))
+        log("Seamless Radio: another mod has the scripts' radio check: headphones come off in cars, as usual");
     callbacks->tick = onTick;
     log(build ? "Seamless Radio " MOD_VERSION " loaded (game build 1.0.2.1)"
               : "Seamless Radio " MOD_VERSION " loaded, but this isn't game build 1.0.2.1: it stays off");

@@ -9,7 +9,7 @@
 #include "pengvin_mod.h"
 
 namespace {
-int bools = 0, ints = 0, actions = 0, reads = 0;
+int bools = 0, ints = 0, choices = 0, actions = 0, reads = 0;
 void logFn(uintptr_t, pengvin_log_level_t, pengvin_utf8_t m) { std::printf("log: %.*s\n", int(m.len), reinterpret_cast<const char*>(m.data)); }
 }  // namespace
 
@@ -40,6 +40,12 @@ int main(int argc, char** argv) {
         assert(def >= lo && def <= hi && fn && user);
         return pengvin_config_id_t(100 + ++ints);
     };
+    host.config.register_choice = [](uintptr_t, pengvin_utf8_t, pengvin_utf8_t, pengvin_utf8_t, const pengvin_utf8_t* o, size_t n, uint32_t def, pengvin_config_choice_fn fn, uintptr_t user) -> pengvin_config_id_t {
+        assert(o && n >= 5 && def < n && fn && user);
+        for (uint32_t i = 0; i < n; ++i) fn(user, 1, i);
+        return pengvin_config_id_t(200 + ++choices);
+    };
+    host.config.get_choice = [](uintptr_t, pengvin_config_id_t) { return uint32_t(1); };
     host.config.get_bool = [](uintptr_t, pengvin_config_id_t) { return true; };
     host.config.get_int = [](uintptr_t, pengvin_config_id_t) { return int64_t(20); };
     host.actions.register_action = [](uintptr_t, const pengvin_action_desc_t* d) -> pengvin_action_id_t {
@@ -52,7 +58,7 @@ int main(int argc, char** argv) {
     host.memory.read = [](uintptr_t, uint8_t* out, size_t n) { ++reads; std::memset(out, 0xCC, n); return true; };
     host.memory.write = [](uintptr_t, const uint8_t*, size_t) { assert(!"no writes on unknown code"); return false; };
     host.memory.call_win64 = [](uintptr_t, const uint64_t*, size_t, uint64_t*, uint32_t*) { assert(!"no title calls on unknown code"); return false; };
-    assert(entry(&host, &cb) && cb.tick && cb.overlay && bools == 12 && ints == 2 && actions == 1);
+    assert(entry(&host, &cb) && cb.tick && cb.overlay && bools == 12 && ints == 3 && choices == 3 && actions == 1);
     for (int f = 0; f < 90; ++f) cb.tick(cb.user, uint32_t(f), 1.0 / 30, f > 10);
     assert(reads == 1);
     pengvin_overlay_t o{};

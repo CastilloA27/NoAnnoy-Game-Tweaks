@@ -24,7 +24,14 @@ struct Shared {
     int count = 0;
     double at = 0;
     Marker list[senses::Senses::kMaxMarkers];
+    int shapes = 0;
+    senses::Shape shape[senses::Senses::kMaxShapes];
 } g_shared;
+
+// White, gold, blue, green, red, and for outlines a colour by kind.
+constexpr float kPalette[5][3] = {{1, 1, 1}, {1, .72f, .25f}, {.3f, .65f, 1}, {.35f, .95f, .5f}, {1, .35f, .3f}};
+uint32_t g_sweepColour = 1, g_lineColour = 0;
+int g_thickness = 2;
 struct Lock {
     Lock() { while (__atomic_test_and_set(&g_shared.lock, __ATOMIC_ACQUIRE)) __builtin_ia32_pause(); }
     ~Lock() { __atomic_clear(&g_shared.lock, __ATOMIC_RELEASE); }
@@ -75,6 +82,10 @@ void log(const char* text) { g_host->log(g_host->ctx, PENGVIN_LOG_INFO, utf8(tex
 
 void onBool(uintptr_t user, pengvin_config_id_t, bool value) noexcept { *reinterpret_cast<bool*>(user) = value; }
 void onInt(uintptr_t user, pengvin_config_id_t, int64_t value) noexcept { *reinterpret_cast<int*>(user) = int(value); }
+void onChoice(uintptr_t user, pengvin_config_id_t, uint32_t value) noexcept {
+    *reinterpret_cast<uint32_t*>(user) = value;
+    std::memcpy(g_mod->set.sweep, kPalette[g_sweepColour < 5 ? g_sweepColour : 1], sizeof g_mod->set.sweep);
+}
 void onHold(uintptr_t, pengvin_action_id_t) noexcept {}  // polled instead: it is a hold
 
 void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
@@ -88,22 +99,61 @@ void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
     g_mod->tick(g_now, ready, chord, key);
     Marker list[senses::Senses::kMaxMarkers];
     const int n = g_mod->markers(list, senses::Senses::kMaxMarkers);
+    senses::Shape shape[senses::Senses::kMaxShapes];
+    const int shapes = g_mod->shapes(shape, senses::Senses::kMaxShapes);
     Lock lock;
+    std::memcpy(g_shared.shape, shape, size_t(shapes) * sizeof *shape);
+    g_shared.shapes = shapes;
     std::memcpy(g_shared.list, list, size_t(n) * sizeof(Marker));
     g_shared.count = n;
     g_shared.at = wallClock();
 }
 
+void drawShape(const pengvin_overlay_t* s, const senses::Shape& o, const float* c, uint32_t style) {
+    const float width = float(g_thickness) * s->height / 1440;
+    const auto line = [&](float ax, float ay, float bx, float by) {
+        s->line(s->ctx, ax * s->width, ay * s->height, bx * s->width, by * s->height, c[0], c[1], c[2], .9f * o.alpha, width);
+    };
+    if (style == senses::kBox) {
+        for (int a = 0; a < 8; ++a)
+            for (int bit = 1; bit < 8; bit <<= 1)
+                if (!(a & bit)) line(o.at[a][0], o.at[a][1], o.at[a | bit][0], o.at[a | bit][1]);
+    } else if (style == senses::kBrackets) {
+        float l = 1, t = 1, r = 0, b = 0;
+        for (const auto& p : o.at) {
+            if (p[0] < l) l = p[0];
+            if (p[0] > r) r = p[0];
+            if (p[1] < t) t = p[1];
+            if (p[1] > b) b = p[1];
+        }
+        const float w = (r - l) * .25f, h = (b - t) * .25f;
+        for (int k = 0; k < 4; ++k) {
+            const float x = k & 1 ? r : l, y = k & 2 ? b : t;
+            line(x, y, k & 1 ? x - w : x + w, y);
+            line(x, y, x, k & 2 ? y - h : y + h);
+        }
+    } else {
+        for (int k = 0; k < o.hulls; ++k) {
+            const float *a = o.at[o.hull[k]], *b = o.at[o.hull[(k + 1) % o.hulls]];
+            line(a[0], a[1], b[0], b[1]);
+        }
+    }
+}
+
 void onOverlay(uintptr_t, const pengvin_overlay_t* s) noexcept {
     if (!s || s->size < offsetof(pengvin_overlay_t, circle) + sizeof s->circle || !s->circle) return;
     Marker list[senses::Senses::kMaxMarkers];
-    int n = 0;
+    senses::Shape shape[senses::Senses::kMaxShapes];
+    int n = 0, shapes = 0;
     {
         Lock lock;
-        if (wallClock() - g_shared.at < 0.15) n = g_shared.count;  // paused or loading: nothing new, so nothing shown
+        if (wallClock() - g_shared.at < 0.15) n = g_shared.count, shapes = g_shared.shapes;  // paused or loading: nothing new, so nothing shown
         std::memcpy(list, g_shared.list, size_t(n) * sizeof(Marker));
+        std::memcpy(shape, g_shared.shape, size_t(shapes) * sizeof *shape);
     }
     static constexpr float kColour[senses::kKinds][3] = {{1, 1, 1}, {.42f, .95f, .55f}, {.76f, .5f, 1}, {1, .82f, .35f}, {1, .42f, .36f}};
+    for (int i = 0; i < shapes && s->line; ++i)
+        drawShape(s, shape[i], g_lineColour < 5 ? kPalette[g_lineColour] : kColour[shape[i].kind], g_mod->set.style);
     const float r = s->height * .0032f;
     for (int i = 0; i < n; ++i) {
         const Marker& m = list[i];
@@ -125,6 +175,15 @@ void addInt(const char* key, const char* label, const char* text, int lo, int hi
     if (id) value = int(c.get_int(c.ctx, id));
 }
 
+template <size_t N>
+void addChoice(const char* key, const char* label, const char* text, const char* const (&names)[N], uint32_t& value) {
+    pengvin_utf8_t options[N];
+    for (size_t i = 0; i < N; ++i) options[i] = utf8(names[i]);
+    const auto& c = g_host->config;
+    const auto id = c.register_choice(c.ctx, utf8(key), utf8(label), utf8(text), options, N, value, onChoice, reinterpret_cast<uintptr_t>(&value));
+    if (id) onChoice(reinterpret_cast<uintptr_t>(&value), id, c.get_choice(c.ctx, id));
+}
+
 }  // namespace
 
 // Called by the exported pengvin_mod_entry (lib.rs).
@@ -139,11 +198,19 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     g_mod = &mod;
     senses::Settings& s = mod.set;
 
-    addBool("outlines", "Outlines without Focus", "Outlines nearby loot, doors and usable things, in Focus's colours, while Focus is off. "
+    addBool("outlines", "Highlight without Focus", "Shows nearby loot, doors and usable things while Focus is off, in the style below. "
             "Never in a fight, a cutscene or a vehicle.", s.outlines);
-    addInt("brightness", "Outline brightness", "In percent of Focus's own. Fainter with distance.", 10, 100, 10, s.brightness);
+    static constexpr const char* kStyleNames[] = {"Light sweep", "Thin outline", "Corner brackets", "3D box", "Sweep and outline"};
+    static constexpr const char* kSweepNames[] = {"White", "Gold", "Blue", "Green", "Red"};
+    static constexpr const char* kLineNames[] = {"White", "Gold", "Blue", "Green", "Red", "By kind"};
+    static_assert(sizeof kStyleNames / sizeof *kStyleNames == senses::kStyles);
+    addChoice("style", "Highlight style", "Outlines, brackets and boxes follow the thing's size and show through walls.", kStyleNames, s.style);
+    addChoice("line_colour", "Outline colour", "For outlines, brackets and boxes.", kLineNames, g_lineColour);
+    addInt("thickness", "Outline thickness", "", 1, 6, 1, g_thickness);
+    addChoice("sweep_colour", "Sweep colour", "For the light sweep.", kSweepNames, g_sweepColour);
+    addInt("brightness", "Sweep brightness", "In percent.", 10, 100, 10, s.brightness);
     addInt("range", "Loot range", "How far loot is shown, in metres. Doors and usable things show within 12 m at most.", 5, 50, 5, s.range);
-    addBool("usable", "Show doors and usable things", "White, as in Focus.", s.show[senses::kUsable]);
+    addBool("usable", "Show doors and usable things", "Doors, cash machines and the like.", s.show[senses::kUsable]);
     addBool("cash", "Show cash", "Green.", s.show[senses::kCash]);
     addBool("drugs", "Show drugs", "Purple.", s.show[senses::kDrugs]);
     addBool("valuables", "Show valuables", "Jewellery, collectibles and the like.", s.show[senses::kValuables]);

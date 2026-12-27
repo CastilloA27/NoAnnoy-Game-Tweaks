@@ -5,11 +5,14 @@ A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb
 - **Getting in:** the car's radio takes over the station your earbuds were playing, tuned while you are still opening the door.
 - **Getting out:** your earbuds take over the car's station.
 - Cars and earbuds share the game's broadcast, so the song goes on where it was.
+- **Headphones stay on:** your character no longer takes them off in cars.
 - **Keep earbuds in** (off by default): your earbuds stay in and keep playing in cars, and the car's radio stays off.
 
 Your character needs earbuds or headphones for the radio on foot, as in the game. If nothing was playing, nothing is switched on, and the story's own use of the radio is left alone.
 
-Settings: Pause > PengVIn > Mods > Seamless Radio. Made for title build 1.0.2.1, single player.
+Every part has its own switch in Pause > PengVIn > Mods > Seamless Radio.
+
+Made for title build 1.0.2.1, single player.
 
 ## Licence
 

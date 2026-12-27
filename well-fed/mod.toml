@@ -1,0 +1,6 @@
+name = "Well Fed"
+version = "1.2.0"
+author = "ShaneMain"
+description = "Food and drink buffs (health, stamina, Focus) always on, no hunger, and Focus drains only in combat."
+library = "libwellfed.so"
+enabled = false

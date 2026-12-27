@@ -3,7 +3,9 @@
 
 #undef NDEBUG
 #include <cassert>
+#include <cstddef>
 #include <cstdio>
+#include <map>
 #include <set>
 #include <string>
 
@@ -11,6 +13,7 @@
 
 namespace {
 std::set<std::string> keys, labels, hooks;
+std::map<std::string, long> defaults;
 std::string logs;
 int headings = 0;
 std::string str(pengvin_utf8_t t) { return {reinterpret_cast<const char*>(t.data), t.len}; }
@@ -33,15 +36,15 @@ int main(int argc, char** argv) {
     host.abi_version = PENGVIN_MOD_ABI_VERSION;
     host.size = 64;
     assert(!entry(&host, &cb));  // too old a host
-    host.size = sizeof host;
+    host.size = offsetof(pengvin_host_api_t, memory_ext) + sizeof(pengvin_memory_ext_api_t);  // the oldest that will do
     host.title_base = 0x140000000ull;
     host.title_timestamp = 0x6AF783D4u;
     host.title_image_size = 0x0B06D000u;
     host.log = [](uintptr_t, pengvin_log_level_t, pengvin_utf8_t m) { logs += str(m) + "\n"; };
     host.toast = [](uintptr_t, pengvin_utf8_t, uint32_t) {};
-    host.config.register_bool = [](uintptr_t, pengvin_utf8_t k, pengvin_utf8_t l, pengvin_utf8_t, bool, pengvin_config_bool_fn, uintptr_t) { return add(k, l); };
-    host.config.register_int = [](uintptr_t, pengvin_utf8_t k, pengvin_utf8_t l, pengvin_utf8_t, int64_t, int64_t, int64_t, int64_t, pengvin_config_int_fn, uintptr_t) { return add(k, l); };
-    host.config.register_choice = [](uintptr_t, pengvin_utf8_t k, pengvin_utf8_t l, pengvin_utf8_t, const pengvin_utf8_t*, size_t, uint32_t, pengvin_config_choice_fn, uintptr_t) { return add(k, l); };
+    host.config.register_bool = [](uintptr_t, pengvin_utf8_t k, pengvin_utf8_t l, pengvin_utf8_t, bool v, pengvin_config_bool_fn, uintptr_t) { defaults[str(k)] = v; return add(k, l); };
+    host.config.register_int = [](uintptr_t, pengvin_utf8_t k, pengvin_utf8_t l, pengvin_utf8_t, int64_t v, int64_t, int64_t, int64_t, pengvin_config_int_fn, uintptr_t) { defaults[str(k)] = long(v); return add(k, l); };
+    host.config.register_choice = [](uintptr_t, pengvin_utf8_t k, pengvin_utf8_t l, pengvin_utf8_t, const pengvin_utf8_t*, size_t, uint32_t v, pengvin_config_choice_fn, uintptr_t) { defaults[str(k)] = v; return add(k, l); };
     host.config.register_button = [](uintptr_t, pengvin_utf8_t k, pengvin_utf8_t l, pengvin_utf8_t, pengvin_config_button_fn fn, uintptr_t) { assert(fn); ++headings; return add(k, l); };
     host.config.get_bool = [](uintptr_t, pengvin_config_id_t) { return true; };
     host.config.get_int = [](uintptr_t, pengvin_config_id_t) { return int64_t(20); };
@@ -59,6 +62,7 @@ int main(int argc, char** argv) {
     host.memory.call_win64 = [](uintptr_t, const uint64_t*, size_t, uint64_t*, uint32_t*) { assert(!"no title calls on unknown code"); return false; };
     assert(entry(&host, &cb) && cb.tick && !cb.overlay);
     for (const char* k : {"style", "full_speed", "radio_stay_on", "food_buffs", "food_keep_focus", "raids_enabled"}) assert(keys.count(k));
+    for (const auto& [k, v] : defaults) std::printf("default %s = %ld\n", k.c_str(), v);
     assert(headings == 7 && keys.size() == 43);
     for (const char* p : {"Leonida Senses", "Seamless Radio", "Well Fed", "No Raid Cops"}) assert(logs.find(p) != std::string::npos);
     for (int f = 0; f < 90; ++f) cb.tick(cb.user, uint32_t(f), 1.0 / 30, f > 10);

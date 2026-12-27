@@ -32,8 +32,8 @@ bool g_refused = false;
 
 // White, gold, blue, green, red, and for outlines a colour by kind.
 constexpr float kPalette[5][3] = {{1, 1, 1}, {1, .72f, .25f}, {.3f, .65f, 1}, {.35f, .95f, .5f}, {1, .35f, .3f}};
-uint32_t g_sweepColour = 1, g_lineColour = 0;
-int g_thickness = 2;
+uint32_t g_sweepColour = 5, g_lineColour = 5;  // by kind
+int g_thickness = 3;
 struct Lock {
     Lock() { while (__atomic_test_and_set(&g_shared.lock, __ATOMIC_ACQUIRE)) __builtin_ia32_pause(); }
     ~Lock() { __atomic_clear(&g_shared.lock, __ATOMIC_RELEASE); }

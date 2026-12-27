@@ -202,6 +202,7 @@ void reset() {
 const Host host{call, readMem, writeMem, win64, query, 0, say, &w.keepFocus};
 float* colour() { return &at<float>(img, 0x6B531E0); }
 Host real() { Host h = host; h.titleBase = addr(img); return h; }
+void plain(Senses& m) { m.set.style = kSweep, m.set.sweepByKind = m.set.slowMusic = false, m.set.dots = true, m.set.range = 20; }
 
 }  // namespace
 
@@ -209,7 +210,7 @@ int main() {
     setup();
     {   // loot in its colours, fainter far away; held, carried, far and plain things left alone
         reset();
-        Senses m(real());
+        Senses m(real()); plain(m);
         uint8_t* cash = object(1, 2, 1); uint8_t* drugs = object(2, 4, 2); uint8_t* gun = object(3, 5, 3);
         object(4, 6, 8); object(5, 19, 1); object(6, 25, 1); object(7, 1, 0);
         w.parents[at<uint32_t>(object(8, 2, 3), 0x9C)] = addr(peds[1]);   // in someone's hand
@@ -243,7 +244,7 @@ int main() {
     }
     {   // doors and usable things from Focus's list; loot on it keeps its colour; stale ids and people skipped
         reset();
-        Senses m(real());
+        Senses m(real()); plain(m);
         uint8_t* door = object(1, 3, 0); uint8_t* cash = object(2, 3, 1); uint8_t* away = object(3, 15, 0);
         focusTarget(0, at<uint32_t>(door, 0x9C)); focusTarget(1, at<uint32_t>(cash, 0x9C)); focusTarget(2, at<uint32_t>(away, 0x9C));
         focusTarget(3, makeId(4, 1, 4)); focusTarget(4, makeId(3, 1, 1)); focusTarget(5, 0xFFFFFFFF); focusTarget(6, makeId(4, 120, 1));
@@ -266,7 +267,7 @@ int main() {
     }
     {   // outlines: the object's own box and axes for the front end to draw; the sweep only where it can't
         reset();
-        Senses m(real());
+        Senses m(real()); plain(m);
         m.scene = true;
         m.set.markers = false;
         m.set.style = kOutline;
@@ -293,7 +294,7 @@ int main() {
     }
     {   // blips: the nearest few, made again when their look changes
         reset();
-        Senses m(real());
+        Senses m(real()); plain(m);
         for (int i = 1; i <= 6; ++i) object(i, float(i), 1);
         m.set.blipMost = 3;
         run(m, 1);
@@ -307,7 +308,7 @@ int main() {
     }
     {   // Focus: sprinting keeps it on unless the player ends it; the highlights stay unless the grey does
         reset();
-        Senses m(real());
+        Senses m(real()); plain(m);
         object(1, 2, 1);
         focusActive(1, true);
         run(m, 1); assert(!w.keepFocus && w.glow.size() == 1);
@@ -324,7 +325,7 @@ int main() {
     }
     {   // the music: exploring's fade goes when it is to play, one is started when it is to fade; the title's is never doubled
         reset();
-        Senses m(real());
+        Senses m(real()); plain(m);
         uint64_t& mix = at<uint64_t>(sounds[0], 0x10);
         using S = Senses;
         m.hush(S::kPlays); run(m, 1); m.hush(S::kPlays); assert(!w.mixStops);
@@ -338,7 +339,7 @@ int main() {
     }
     {   // the grey: only its two layers' curves are touched, and put back
         reset();
-        Senses m(real());
+        Senses m(real()); plain(m);
         run(m, 1);
         const auto to = [](int c) { return at<float>(curves, size_t(c) * 0x80 + 0x24); };
         assert(to(0) == 1 && to(1) == 0 && to(2) == 0 && to(3) == 0 && to(4) == 1);
@@ -350,7 +351,7 @@ int main() {
     }
     {   // every switch off: the game is as it was, in and out of Focus
         reset();
-        Senses m(real());
+        Senses m(real()); plain(m);
         m.set.outlines = m.set.markers = m.set.dots = m.set.fullSpeed = m.set.noLimit = m.set.hold = m.set.sprint = m.set.noTint = false;
         object(1, 2, 1);
         run(m, 1);
@@ -362,7 +363,7 @@ int main() {
     }
     {   // speed: full on foot, slow driving by default, slow in fights; the title's own values come back
         reset();
-        Senses m(real());
+        Senses m(real()); plain(m);
         run(m, 1);
         assert(speed(0) == 0 && speed(1) == 1);  // aiming Focus starts slow
         w.driving = true; run(m, .5); assert(speed(0) == 0 && speed(1) == 0);
@@ -390,7 +391,7 @@ int main() {
     }
     {   // time limit
         reset();
-        Senses m(real());
+        Senses m(real()); plain(m);
         run(m, .5);
         focusActive(1, true);
         auto drain = [&](double s) { for (int i = 0; i < int(s * 30); ++i) { countdown() -= 1.f / 30; m.tick(now, true, false, false); now += 1.0 / 30; } };
@@ -402,7 +403,7 @@ int main() {
     }
     {   // hold and tap
         reset();
-        Senses m(real());
+        Senses m(real()); plain(m);
         run(m, .5);
         auto press = [&](double held, bool toggles) {  // the game switches Focus itself a frame after the press
             m.tick(now, true, true, false); now += .033;

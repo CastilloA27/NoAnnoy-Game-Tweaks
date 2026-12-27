@@ -6,9 +6,9 @@ One [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSE
 
 ![A bag and a pistol on the ground, outlined, with a light sweeping over them](images/highlights.gif)
 
-- **Highlights:** nearby loot, doors and usable things stand out without Focus. Pick a style and colour.
-- **Focus:** no slow motion or time limit outside fights, hold L3 + R3 to use it, and it drains only in combat.
-- **Radio:** the station carries on between your car and your headphones.
+- **Highlights:** nearby loot, doors and usable things stand out without Focus. A light sweeps over them and an outline follows their shape, coloured by kind: cash green, drugs purple, valuables orange, weapons red. Pick another style or colour if you like. Outlines need an upscaler switched on.
+- **Focus:** no slow motion or time limit outside fights, except while you aim or drive. You can sprint in it, the screen doesn't go grey, music plays on, holding L3 + R3 uses it, and it drains only in combat.
+- **Radio:** the station carries on between your car and your headphones. Headphones stay on in cars, and go back on when a building or an outfit takes them off.
 - **Food:** food and drink buffs always on, and no hunger.
 - **Raids:** no police during gang hideout raids.
 

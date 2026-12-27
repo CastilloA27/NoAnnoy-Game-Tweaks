@@ -98,12 +98,14 @@ void onTick(uintptr_t, uint32_t frame, double dt, bool ready) noexcept {
 
 // Called by the exported pengvin_mod_entry (lib.rs).
 extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_t* callbacks) {
-    if (!host || !callbacks || host->abi_version != PENGVIN_MOD_ABI_VERSION || host->size < sizeof g_host ||
+    if (!host || !callbacks || host->abi_version != PENGVIN_MOD_ABI_VERSION || host->size < offsetof(pengvin_host_api_t, memory_ext) + sizeof(pengvin_memory_ext_api_t) ||
         callbacks->size < sizeof(pengvin_mod_callbacks_t))
         return false;
     g_real = host;
-    std::memcpy(&g_host, host, sizeof g_host);
-    g_host.size = sizeof g_host;
+    g_host = {};
+    const size_t size = host->size < sizeof g_host ? host->size : sizeof g_host;  // an older host has fewer parts
+    std::memcpy(&g_host, host, size);
+    g_host.size = uint32_t(size);
     g_host.config.register_bool = regBool;
     g_host.config.register_int = regInt;
     g_host.config.register_choice = regChoice;

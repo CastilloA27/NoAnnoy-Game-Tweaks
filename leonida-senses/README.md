@@ -2,7 +2,7 @@
 
 A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b) mod that lets you see what's worth picking up without living in Focus, and makes Focus itself quicker to use.
 
-**Without Focus**, nearby loot, doors and usable things such as cash machines are highlighted: a thin outline, a tint, a sweep of light, or a mix, in the colour you like. Outlines and tints follow the thing's real shape, are hidden by whatever stands in front of it, and stay under the HUD and menus. They need an upscaler switched on; without one you get the light sweep. Loot also gets minimap blips, with their own size, colour and number, and a dot on the loot itself if you want one. All of it goes away in fights, cutscenes and vehicles.
+**Without Focus**, nearby loot, doors and usable things such as cash machines are highlighted: a thin outline, a tint, a sweep of light, or a mix, in the colour you like. Outlines and tints follow the thing's real shape, are hidden by whatever stands in front of it, and stay under the HUD and menus. They need an upscaler switched on; without one you get the light sweep. Loot can also get minimap blips, with their own size, colour and number, and a dot on the loot itself. All of it goes away in fights, cutscenes and vehicles.
 
 **In Focus**, outside fights:
 
@@ -10,7 +10,7 @@ A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb
 - no 30-second limit
 - you can run and sprint in it, and it stays on
 - no grey screen; Focus's glow stays
-- your headphones and radios play on, and fade out only while it slows time (or not even then)
+- your headphones and radios play on, also while it slows time, unless you switch that off
 - hold L3 + R3 and Focus ends when you let go; a quick press switches it on or off as usual
 
 Everything has its own switch in Pause > PengVIn > Mods > Leonida Senses. A separate "Hold for Focus" key or button can be set in PengVIn's hotkeys.

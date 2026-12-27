@@ -24,16 +24,16 @@ enum Kind : uint8_t { kUsable, kCash, kDrugs, kValuables, kWeapons, kKinds };
 enum Style : uint32_t { kSweep, kOutline, kTint, kOutlineTint, kSweepOutline, kStyles };
 
 struct Settings {
-    uint32_t style = kSweep;
+    uint32_t style = kSweepOutline;
     float sweep[3] = {1.f, .72f, .25f};
-    bool sweepByKind = false;          // the title has one colour for all of them: the front end draws the sweep itself
-    bool outlines = true, markers = false, dots = true;  // markers: dots in the world; dots: minimap blips
+    bool sweepByKind = true;          // the title has one colour for all of them: the front end draws the sweep itself
+    bool outlines = true, markers = false, dots = false;  // markers: dots in the world; dots: minimap blips
     int blipSize = 60, blipMost = 10;  // percent; how many at once, nearest first
     uint32_t blipColour = 0;           // 0: by kind, else one of the kinds' colours
     bool show[kKinds] = {true, true, true, true, true};
-    int range = 20;       // metres
+    int range = 50;       // metres
     int brightness = 60;  // percent
-    bool fullSpeed = true, slowDriving = true, slowAiming = true, focusMusic = true, slowMusic = false, noLimit = true, hold = true, sprint = true, noTint = true;
+    bool fullSpeed = true, slowDriving = true, slowAiming = true, focusMusic = true, slowMusic = true, noLimit = true, hold = true, sprint = true, noTint = true;
 };
 
 

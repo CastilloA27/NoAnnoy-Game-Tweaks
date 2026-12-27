@@ -32,7 +32,7 @@ int main(int argc, char** argv) {
     host.title_image_size = 0x0B06D000u;
     host.log = logFn;
     host.config.register_bool = [](uintptr_t, pengvin_utf8_t key, pengvin_utf8_t label, pengvin_utf8_t text, bool def, pengvin_config_bool_fn fn, uintptr_t user) -> pengvin_config_id_t {
-        assert(fn && user && text.len && (def || key.len == 7 || key.len == 10));  // only "markers" is off
+        assert(fn && user && text.len && (def || key.len == 7 || key.len == 4));  // only "markers" is off
         std::printf("setting %.*s: %.*s\n", int(key.len), reinterpret_cast<const char*>(key.data), int(label.len), reinterpret_cast<const char*>(label.data));
         fn(user, 1, true);
         return pengvin_config_id_t(++bools);

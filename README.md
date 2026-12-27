@@ -1,6 +1,6 @@
 # NoAnnoy Game Tweaks
 
-[PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b) mods that take annoyances out of the game. **[NoAnnoy](noannoy) is all of them in one**, with one settings page. It isn't released yet.
+[PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b) mods that take annoyances out of the game. **[NoAnnoy](noannoy) is all of them in one**, with one settings page: that is the one to get.
 
 | Part | What it does |
 | --- | --- |

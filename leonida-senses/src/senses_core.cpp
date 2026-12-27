@@ -486,8 +486,8 @@ void Senses::syncDots() {
         std::memcpy(a + 1, at, 16);
         t.dot = int32_t(native(BLIP_ADD_FOR_COORDS, a, 3));
         if (!t.dot) return;
-        const uint64_t colour[2] = {uint32_t(t.dot), kDotColour[t.kind]}, scale[2] = {uint32_t(t.dot), bits(.6f)};
-        h_.call(BLIP_ADD_MODIFIER, colour, 2, nullptr, 0);
+        const uint64_t look[2] = {uint32_t(t.dot), kDotColour[colour ? colour : uint32_t(t.kind)]}, scale[2] = {uint32_t(t.dot), bits(float(size) / 100)};
+        h_.call(BLIP_ADD_MODIFIER, look, 2, nullptr, 0);
         h_.call(SET_BLIP_SCALE, scale, 2, nullptr, 0);
     }
 }

@@ -17,7 +17,7 @@ In the PengVIn launcher's mod browser, add this link under **Sources**, then ins
 https://github.com/ShaneMain/NoAnnoy-Game-Tweaks
 ```
 
-Or unpack a [release](https://github.com/ShaneMain/NoAnnoy-Game-Tweaks/releases) into its own folder in your mods folder: `no-raid-cops/` or `wellfed/`.
+Or unpack a [release](https://github.com/ShaneMain/NoAnnoy-Game-Tweaks/releases) into its own folder in your mods folder: `noannoy/`, `no-raid-cops/` or `wellfed/`.
 
 Written for title build 1.0.2.1, single player.
 

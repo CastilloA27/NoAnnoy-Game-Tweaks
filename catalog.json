@@ -3,6 +3,30 @@
   "mods": [],
   "linked": [
     {
+      "id": "noannoy",
+      "name": "NoAnnoy",
+      "version": "1.0.0",
+      "author": "ShaneMain",
+      "updated": "2026-12-27T06:28:54Z",
+      "category": "Gameplay",
+      "summary": "Small annoyances gone, in one mod: loot highlights, a better Focus, one radio for car and headphones, no hunger, no police in hideout raids.",
+      "description": "Nearby loot, doors and usable things are outlined without Focus, coloured by kind. Focus runs at full speed with no time limit outside fights, slows time while you aim or drive, lets you sprint, keeps the screen's colours and drains only in combat. Your station, On Demand included, carries on between your car and your headphones, and headphones go back on when a building or an outfit takes them off. Food and drink buffs stay on, nobody gets hungry, and gang hideout raids bring no police. Every part has its own switch.",
+      "library": "libnoannoy.so",
+      "source": "https://github.com/ShaneMain/NoAnnoy-Game-Tweaks/tree/514607d345281f468442de6d14c3686409a7071d/noannoy",
+      "cxx": true,
+      "requires": [],
+      "hotkeys": "Hold L3 + R3 for Focus (can be switched off). An extra Hold for Focus key can be set; none by default.",
+      "notes": "Made for title build 1.0.2.1, single player. Replaces No Raid Cops and Well Fed: switch those off. Outlines need an upscaler switched on; without one you get a light sweep. May conflict with other mods that change the radio, headphones or Focus.",
+      "upstream": "https://github.com/ShaneMain/NoAnnoy-Game-Tweaks/tree/main/noannoy",
+      "prebuilt": {
+        "repo": "ShaneMain/NoAnnoy-Game-Tweaks",
+        "tag": "noannoy-v1.0.0",
+        "asset": "noannoy-1.0.0-linux-x86_64.tar.gz",
+        "sha256": "3261888452c7e9fe1d7a6da5ddac833bf1efca618461f019685047da07e6d8f7",
+        "size": 204725
+      }
+    },
+    {
       "id": "no-raid-cops",
       "name": "No Raid Cops",
       "version": "1.1.0",

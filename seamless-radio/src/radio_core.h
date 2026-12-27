@@ -20,6 +20,7 @@ struct Host {
 
 struct Settings {
     bool putBack = true;    // headphones lost to a building, a loaded save or a cutscene are put back on
+    bool onExit = true;     // getting out of a vehicle without headphones puts the last pair on, whoever took them off
     bool toCar = true, toEars = true;
     bool stayOn = true;     // headphones stay on the character's head in cars (the front end's too)
     bool keepEars = false;  // earbuds stay in, the car's radio stays off (the front end hooks the title for it)
@@ -56,7 +57,7 @@ private:
     bool retune(uintptr_t entity, uintptr_t emitter, uintptr_t station);
     void begin(Handover& h, const Heard& what, double now, const char* where);
     void work(Handover& h, uintptr_t entity, const uint64_t handle[2], bool mayPlay, double now, const char* where);
-    void headphones(double now, bool shown);
+    void headphones(double now, bool shown, bool inVehicle);
     uint64_t whichPair();
     void keep(uint64_t pair, bool on);
     void tellOwned();
@@ -74,6 +75,7 @@ private:
     uint64_t pair_ = 0;  // the headphones last worn
     bool worn_ = false, lost_ = false, inside_ = false;
     bool meant_ = false;    // they were on last time, and not taken off by the player
+    bool rode_ = false;     // in a vehicle until now
     bool again_ = false;    // look again at what is worn
     bool asked_ = false;    // by the player, now
     uint32_t who_ = 0;

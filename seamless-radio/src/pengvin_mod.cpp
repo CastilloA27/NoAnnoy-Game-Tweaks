@@ -194,6 +194,7 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     addBool("to_earbuds", "Car to earbuds", "Getting out, your earbuds take over the car's station. Needs earbuds or headphones on your character.", mod.set.toEars);
     addBool("stay_on", "Headphones stay on", "Your character no longer takes headphones off in cars. The car's radio still plays.", mod.set.stayOn);
     addBool("put_back", "Put headphones back on", "Taken off by the game (buildings, outfits, vehicles, cutscenes) or missing from a save, they go back on outside.", mod.set.putBack);
+    addBool("on_exit", "Put headphones on when getting out", "Getting out of a vehicle without headphones, your character puts the last pair on and the music carries on.", mod.set.onExit);
     const auto& c = host->config;
     c.register_button(c.ctx, utf8("put_on"), utf8("Put headphones on now"), utf8("The last pair your character wore, even if it is gone from the inventory. They go on outside, on foot."), onPutOn, 0);
     addBool("keep_earbuds", "Keep earbuds in", "Your earbuds stay in and keep playing in cars, and the car's radio stays off.", mod.set.keepEars);

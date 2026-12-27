@@ -287,6 +287,21 @@ int main() {
         if (how == 2 || how == 4) assert(r.putOnNow()), run(r, 2), assert(w.wearing && w.puts == 1 && kept.on);
         if (how == 5) assert(!r.putOnNow()), run(r, 5), assert(!w.puts);
     }
+    for (int how = 0; how < 5; ++how) {  // out of a car without them: on at once, and the car's music carries on
+        reset(); w.wearing = false; on(EARS) = 0; w.usingCar = w.seated = true; on(CAR) = 1; tune(CAR, 1);
+        kept = {how == 1 ? 0 : kPair, false, 0};  // the player had taken them off
+        Radio r(host());
+        r.set.onExit = how != 2; r.set.putBack = false;
+        run(r, 60); assert(!w.puts);
+        if (how == 3) on(CAR) = 0, run(r, 5);
+        if (how == 4) w.cutscene = true, run(r, 2), w.cutscene = false, run(r, 5), assert(!w.puts);  // still in the car
+        w.seated = false; run(r, 1); assert(!w.puts);
+        w.usingCar = false; run(r, .5);
+        const bool worn = how != 1 && how != 2;
+        assert(w.puts == worn && w.wearing == worn);
+        run(r, 1); assert(on(EARS) == (worn && how != 3) && (!on(EARS) || tuned(EARS) == 1));
+        w.wearing = false; run(r, 30); assert(w.puts == worn);  // taken off on foot: off until the next ride
+    }
     {   // refused by the title: given up, but not forgotten
         reset(); w.wearing = false; w.refuses = true; kept = {kPair, true, 0};
         Radio r(host());

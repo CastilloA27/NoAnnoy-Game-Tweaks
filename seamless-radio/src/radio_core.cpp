@@ -247,8 +247,10 @@ bool Radio::putOnNow() {
 
 // Headphones that a building, a loaded save, a cutscene or a skipped ride took off go back on outside. Taken off
 // outdoors, in play, it was the player.
-void Radio::headphones(double now, bool shown) {
+void Radio::headphones(double now, bool shown, bool inVehicle) {
     if (startAt_ < 0) startAt_ = now;
+    const bool out = rode_ && !inVehicle;
+    rode_ = inVehicle;
     const bool cut = now - tickAt_ > 1;  // the title had the player until now
     tickAt_ = now;
     if (now >= lookAt_) {
@@ -258,7 +260,7 @@ void Radio::headphones(double now, bool shown) {
         inside_ = in;
     }
     if (inside_) insideAt_ = now;
-    if (wasUsing_) usedAt_ = now;
+    if (inVehicle) usedAt_ = now;
     if (wearing_) {
         if (lost_ && tries_) backAt_ = now, say("Seamless Radio: headphones are back on");
         if (!worn_ || (again_ && now >= tryAt_)) {
@@ -287,7 +289,11 @@ void Radio::headphones(double now, bool shown) {
         lost_ = true, tries_ = 0;
         say("Seamless Radio: headphones were on last time");
     }
-    if (!lost_ || !(set.putBack || asked_) || !h_.putOn || inside_ || !shown || wasUsing_ || now < tryAt_) return;
+    if (out && pair_ && set.onExit) {
+        lost_ = asked_ = true, tries_ = 0, tryAt_ = now;  // at once: the car's music waits for them
+        say("Seamless Radio: out of a vehicle without headphones: putting them on");
+    }
+    if (!lost_ || !(set.putBack || asked_) || !h_.putOn || inside_ || !shown || inVehicle || now < tryAt_) return;
     if (tries_ == 3) {
         say("Seamless Radio: the headphones won't go back on: left off");
         lost_ = asked_ = meant_ = false;  // for now: what is remembered stays
@@ -336,7 +342,7 @@ void Radio::tick(double now, bool ready) {
     if (ped[0] != ped_[0] || ped[1] != ped_[1]) {
         forget();
         ride_ = {}, passenger_ = cut_ = false, outAt_ = -1;
-        pair_ = 0, worn_ = lost_ = inside_ = meant_ = asked_ = again_ = false, tries_ = 0, startAt_ = -1;
+        pair_ = 0, worn_ = lost_ = inside_ = rode_ = meant_ = asked_ = again_ = false, tries_ = 0, startAt_ = -1;
         ped_[0] = ped[0], ped_[1] = ped[1];
         who_ = ped[0] ? uint32_t(native(GET_ENTITY_MODEL, ped_, 2)) : 0;
         if (who_ && h_.recall && !h_.recall(who_, &pair_, &meant_)) pair_ = 0, meant_ = false;
@@ -377,7 +383,7 @@ void Radio::tick(double now, bool ready) {
     }
 
     const bool shown = flag(IS_SCREEN_FADED_IN);
-    headphones(now, shown);
+    headphones(now, shown, using_);
     if (seated) {
         uint64_t driver[2] = {0, 0};
         h_.call(GET_DRIVER_OF_VEHICLE, car, 2, driver, 2);

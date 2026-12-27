@@ -61,9 +61,9 @@ int main(int argc, char** argv) {
     host.memory.write = [](uintptr_t, const uint8_t*, size_t) { assert(!"no writes on unknown code"); return false; };
     host.memory.call_win64 = [](uintptr_t, const uint64_t*, size_t, uint64_t*, uint32_t*) { assert(!"no title calls on unknown code"); return false; };
     assert(entry(&host, &cb) && cb.tick && !cb.overlay);
-    for (const char* k : {"style", "full_speed", "radio_stay_on", "radio_put_on", "food_buffs", "food_keep_focus", "raids_enabled"}) assert(keys.count(k));
+    for (const char* k : {"style", "full_speed", "radio_stay_on", "radio_put_on", "radio_on_exit", "food_buffs", "food_keep_focus", "raids_enabled"}) assert(keys.count(k));
     for (const auto& [k, v] : defaults) std::printf("default %s = %ld\n", k.c_str(), v);
-    assert(headings == 8 && keys.size() == 44);
+    assert(headings == 8 && keys.size() == 45);
     for (const char* p : {"Leonida Senses", "Seamless Radio", "Well Fed", "No Raid Cops"}) assert(logs.find(p) != std::string::npos);
     for (int f = 0; f < 90; ++f) cb.tick(cb.user, uint32_t(f), 1.0 / 30, f > 10);
     std::printf("%zu rows, pengvin_load_test: ok\n", keys.size());

@@ -45,7 +45,7 @@ int main(int argc, char** argv) {
         return true;
     };
     host.hooks.stage_call = [](uintptr_t, uintptr_t site, uintptr_t target, pengvin_hook_callback_fn before, pengvin_hook_callback_fn after, uintptr_t, const uint64_t* g, bool skip) {
-        assert((site == host.title_base + 0x4C0C374 || site == host.title_base + 0x1CF475A) && target == host.title_base + 0x5123680 && !before && after && g && !*g && !skip);
+        assert((site == host.title_base + 0x4C0C374 || site == host.title_base + 0x1CF475A) && target == host.title_base + 0x5123680 && !before && after && g && *g == 1 && !skip);
         asks = after, ++calls;
         return true;
     };

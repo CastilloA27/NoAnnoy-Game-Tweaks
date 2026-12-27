@@ -8,8 +8,8 @@ cargo build --release --locked
 cargo test --release --locked
 lib=target/release/libwellfed.so
 [ "$(nm -D --defined-only $lib | awk '{print $3}')" = pengvin_mod_entry ] || { echo "unexpected exports"; exit 1; }
-glibc=$(objdump -T $lib | grep -o 'GwellfedC_[0-9.]*' | sort -Vu | tail -1)
-[ "$(printf '%s\nGwellfedC_2.38\n' "$glibc" | sort -V | tail -1)" = GwellfedC_2.38 ] || { echo "needs $glibc"; exit 1; }
+glibc=$(objdump -T $lib | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+[ "$(printf '%s\nGLIBC_2.38\n' "$glibc" | sort -V | tail -1)" = GLIBC_2.38 ] || { echo "needs $glibc"; exit 1; }
 mkdir -p dist
 out=dist/wellfed-$version-linux-x86_64.tar.gz
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git log -1 --format=%ct)" --mode=a+rX,u+w,go-w \

@@ -1,5 +1,5 @@
 // Well Fed: the food and drink buffs (health, stamina and Focus) kept on for the whole session, and hunger held off by
-// refreshing the time of the leads' last meal, as eating a snack does. Host-agnostic; the PengVIn front end supplies natives and title memory.
+// refreshing the time of the leads' last meal, as eating a snack does. Focus drained outside combat is put back. Host-agnostic; the PengVIn front end supplies natives and title memory.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -26,6 +26,7 @@ public:
     void tick(double now, bool ready);
     void setBuffs(bool on);
     void setNoHunger(bool on);
+    void setKeepFocus(bool on);
     bool buffs() const { return buffs_; }
     bool noHunger() const { return noHunger_; }
     bool engine() const { return engine_ == 1; }
@@ -38,6 +39,8 @@ public:
     static constexpr int kMealRefresh = 4 * 3600;  // game seconds since the last meal; the game says hungry at 28 h
     static constexpr double kSearchRetry = 5.0;    // between full searches for the meal records, doubling to 60 s
     static constexpr size_t kChunk = 64u << 10;    // bytes the search reads at a time
+    static constexpr double kCombatGrace = 3.0;    // a lull this short is still the same fight
+    static constexpr float kFocusJump = 0.1f;      // of the meter in one frame: set by the game, not drained
     static constexpr float kHungryRecharge = 0.25f;  // what gamemodes sets while the lead is hungry (1.0 when fed)
 
 private:
@@ -64,6 +67,12 @@ private:
     bool meal(uintptr_t owner, Meal& m);
     void feed(double now);
     void forgetMeals();
+
+    struct Meter { float level = -1; bool active = false; };  // level: what to hold, -1 unknown
+    void holdFocus(Ped p, double now);
+    bool inCombat(Ped p, double now);
+    float focusMax(Ped p, int slot);
+    void forgetFocus() { meters_[0] = meters_[1] = {}; }
     template <class T> bool at(uintptr_t p, T& out) { return arena_.has(p, sizeof out) && h_.read(p, &out, sizeof out); }
 
     // Engine reads (title build 1.0.2.1 only, checked once).
@@ -78,7 +87,7 @@ private:
     void say(const char* fmt, ...);
 
     Host h_;
-    bool buffs_ = true, noHunger_ = true;
+    bool buffs_ = true, noHunger_ = true, keepFocus_ = true;
     int engine_ = -1;  // -1 unchecked, 0 unsupported, 1 verified
     Ped ped_;
     bool pending_ = true;  // apply the session buffs once the player is steady
@@ -96,6 +105,10 @@ private:
     double nextSearch_ = 0, searchPause_ = kSearchRetry;
     unsigned meals_ = 0, searches_ = 0;
     uint64_t chunk_[kChunk / 8];  // search buffer
+    Meter meters_[2];
+    double lastCombat_ = -1e9, lastHold_ = -1e9;
+    unsigned holds_ = 0;
+    bool holdWarned_ = false;
     int hungerField_ = -1;  // per ped: -1 unchecked, 0 the read-out doesn't follow the native (fix off), 1 confirmed
 };
 

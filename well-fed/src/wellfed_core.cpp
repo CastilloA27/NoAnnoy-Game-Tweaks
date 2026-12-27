@@ -32,6 +32,13 @@ constexpr uint64_t GET_PED_MAX_HEALTH = 0x17CDB10CB8FF5BE9ull;              // [
 constexpr uint64_t GET_PED_STAMINA = 0x76C5574A88A5E358ull;                 // [2] -> float
 constexpr uint64_t GET_PED_MAX_STAMINA = 0x49EC11AA34BD501Dull;             // [2] -> float
 constexpr uint64_t GET_SPECIAL_ABILITY_METER = 0xCB46515410D66217ull;       // [3] ped, slot -> float
+// Focus: the scripts treat ability slots 0 and 1 alike. The meter is set as a fraction of its maximum.
+constexpr uint64_t IS_SPECIAL_ABILITY_ACTIVE = 0x82569A0F4E9DDC34ull;       // [3] ped, slot -> BOOL
+constexpr uint64_t SET_SPECIAL_ABILITY_METER = 0x74C5D2DAF356C98Eull;       // [4] ped, slot, float 0..1
+// The scripts' own test for a fight: the player is in combat with anyone, or anyone is with the player.
+constexpr uint64_t IS_PED_IN_COMBAT = 0x9959D871B7A60E03ull;                // [4] ped, ped (none: any) -> BOOL
+constexpr uint64_t COUNT_PEDS_IN_COMBAT_WITH = 0x72FB8748ABF848D7ull;       // [3] ped, filter -> int
+constexpr uint64_t kCombatFilters[2] = {0, 1u << 29};                       // the two the scripts use for "any"
 
 // Title functions (RVA, first bytes) the boost and hunger checks call. Each only looks things up.
 struct Fn {
@@ -45,9 +52,10 @@ constexpr Fn kListHas = {0x037BC80, {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x17, 0x00, 0
 constexpr Fn kAbilityComp = {0x1248370, {0x48, 0x85, 0xC9, 0x74, 0x0B, 0x8B, 0x89, 0x9C}};    // (CPed*) -> comp
 constexpr Fn kAbilitySlot = {0x5A0DE80, {0x48, 0x85, 0xC9, 0x74, 0x0A, 0x48, 0x89, 0xC8}};    // (a, b, slot) -> slot
 constexpr Fn kSlotModifiers = {0x02837D0, {0x56, 0x48, 0x83, 0xEC, 0x20, 0xF6, 0x81, 0xAC}};  // (slot) -> list
+constexpr Fn kSlotMeter = {0x0388C40, {0x56, 0x48, 0x83, 0xEC, 0x20, 0xF6, 0x81, 0xAC}};     // (slot) -> meter
 constexpr Fn kHealthComp = {0x5049640, {0xB8, 0x11, 0x05, 0x00, 0x00, 0x48, 0x8D, 0x15}};     // (entity id) -> comp
 constexpr Fn kAll[] = {kPedFromHandle, kHasStatusFlag, kStaminaComp, kListHas,
-                       kAbilityComp,   kAbilitySlot,   kSlotModifiers, kHealthComp};
+                       kAbilityComp,   kAbilitySlot,   kSlotModifiers, kSlotMeter, kHealthComp};
 constexpr uint32_t kHealthBoostFlag = 10, kStaminaModifier = 0xB, kFocusModifier = 0xC, kFocusSlot = 2;
 
 // The story VM's memory: its base and size, and the type word at the head of the character map (all RVAs). Found by
@@ -142,6 +150,13 @@ void WellFed::setNoHunger(bool on) {
     say("Well Fed: no hunger %s", on ? "on" : "off: the leads get hungry 28 game hours after their last meal again");
 }
 
+void WellFed::setKeepFocus(bool on) {
+    if (on == keepFocus_) return;
+    keepFocus_ = on;
+    forgetFocus();
+    say("Well Fed: Focus %s", on ? "drains only in combat" : "drains as usual");
+}
+
 void WellFed::tick(double now, bool ready) {
     if (!ready) {
         if (ped_.valid()) say("Well Fed: player gone (loading or menu): buffs again once the world is back");
@@ -150,9 +165,11 @@ void WellFed::tick(double now, bool ready) {
         steadySince_ = -1;
         hungerHeld_ = false;
         forgetMeals();
+        forgetFocus();
         return;
     }
     if (searching_) searchStep(now);
+    if (keepFocus_ && engine_ == 1 && !pending_ && steadySince_ >= 0) holdFocus(ped_, now);  // every frame
     if (now < nextPoll_) return;
     nextPoll_ = now + kPoll;
     if (engine_ < 0) engine_ = verifyEngine() ? 1 : 0;
@@ -170,12 +187,14 @@ void WellFed::tick(double now, bool ready) {
         steadySince_ = -1;
         hungerHeld_ = false;
         hungerField_ = -1;
+        forgetFocus();
     }
     bool dead = false;
     if (!steady(p, dead)) {
         if (dead && !pending_) say("Well Fed: wasted: buffs again after the respawn");
         if (dead) pending_ = true;
         steadySince_ = -1;
+        forgetFocus();
         return;
     }
     if (steadySince_ < 0) steadySince_ = now;
@@ -232,6 +251,79 @@ void WellFed::maintain(Ped p, double now) {
         apply(p, true, one);
         const unsigned n = ++reapplied_[b];
         if (n <= 3 || n % 25 == 0) say("Well Fed: %s buff had run out: on again (%u so far this session)", kBoostName[b], n);
+    }
+}
+
+bool WellFed::inCombat(Ped p, double now) {
+    const uint64_t a[4] = {p.a, p.b, 0, 0};
+    bool fight = (call1(IS_PED_IN_COMBAT, a, 4) & 0xFF) != 0;
+    for (uint64_t filter : kCombatFilters) {
+        const uint64_t c[3] = {p.a, p.b, filter};
+        fight = fight || int32_t(call1(COUNT_PEDS_IN_COMBAT_WITH, c, 3)) > 0;
+    }
+    if (fight) lastCombat_ = now;
+    return now - lastCombat_ < kCombatGrace;
+}
+
+float WellFed::focusMax(Ped p, int slot) {
+    bool ok = true;
+    const uint64_t ped = pedPointer(p);
+    const uintptr_t ability = ped ? uintptr_t(win64(kAbilityComp.rva, &ped, 1, ok)) : 0;
+    uint64_t s = 0;
+    if (!ability || !h_.read(ability + 0x70 + 8 * size_t(slot), &s, 8) || !s) return 0;
+    const uintptr_t meter = uintptr_t(win64(kSlotMeter.rva, &s, 1, ok));
+    float max[2] = {0, 0};  // the second replaces the first while it is set, as in the setter
+    if (!ok || !meter || !h_.read(meter + 0x38, max, sizeof max)) return 0;
+    return max[1] > 0 ? max[1] : max[0];
+}
+
+// Whatever Focus loses outside combat is put back the same frame. In combat, and when the game sets the meter itself
+// (a drop too big for a drain), the new level is the one to hold.
+void WellFed::holdFocus(Ped p, double now) {
+    if (me() != p) return forgetFocus();
+    for (int slot = 0; slot < 2; ++slot) {
+        Meter& m = meters_[slot];
+        const uint64_t a[3] = {p.a, p.b, uint64_t(slot)};
+        if (!(call1(IS_SPECIAL_ABILITY_ENABLED, a, 3) & 0xFF)) {
+            m = {};
+            continue;
+        }
+        const bool wasActive = m.active;
+        m.active = (call1(IS_SPECIAL_ABILITY_ACTIVE, a, 3) & 0xFF) != 0;
+        const float level = callFloat(GET_SPECIAL_ABILITY_METER, a, 3);
+        if (!std::isfinite(level) || level < 0) {
+            m.level = -1;
+            continue;
+        }
+        if (m.level < 0 || level >= m.level) {
+            m.level = level;
+            continue;
+        }
+        const float max = focusMax(p, slot);
+        const bool jump = m.level - level > kFocusJump * max;
+        const bool setByGame = jump && (level <= 0 || !(m.active || wasActive));  // starting Focus may cost a chunk
+        if (!(max > 0) || setByGame || inCombat(p, now)) {
+            m.level = level;
+            continue;
+        }
+        const float want = m.level < max ? m.level : max;  // the maximum drops when the Focus buff ends
+        const uint64_t set[4] = {p.a, p.b, uint64_t(slot), bits(want / max)};
+        h_.call(SET_SPECIAL_ABILITY_METER, set, 4, nullptr, 0);
+        const float after = callFloat(GET_SPECIAL_ABILITY_METER, a, 3);
+        if (!(after >= want - 0.01f * max)) {
+            if (!holdWarned_) say("Well Fed: Focus could not be put back (%.2f, wanted %.2f)", double(after), double(want));
+            holdWarned_ = true;
+            m.level = after;
+            continue;
+        }
+        m.level = want;  // not AFTER, so rounding can't add up
+        if (now - lastHold_ > 2) {
+            const unsigned n = ++holds_;
+            if (n <= 5 || n % 25 == 0)
+                say("Well Fed: Focus used outside combat: kept at %.2f of %.2f (%u so far this session)", double(want),
+                    double(max), n);
+        }
+        lastHold_ = now;
     }
 }
 
@@ -469,19 +561,18 @@ void WellFed::logStats(const char* when, const Stats& s) {
 
 bool WellFed::verifyEngine() {
     if (!h_.titleBase || !h_.read || !h_.callWin64) {
-        say("Well Fed: no title code access: buffs on load and respawn only, no hunger fix");
+        say("Well Fed: no title code access: buffs on load and respawn only");
         return false;
     }
     for (const Fn& f : kAll) {
         uint8_t got[8];
         if (!h_.read(h_.titleBase + f.rva, got, 8) || std::memcmp(got, f.head, 8) != 0) {
-            say("Well Fed: title code at +0x%07zX isn't game build 1.0.2.1's: buffs on load and respawn only, "
-                "no hunger fix",
+            say("Well Fed: title code at +0x%07zX isn't game build 1.0.2.1's: buffs on load and respawn only",
                 size_t(f.rva));
             return false;
         }
     }
-    say("Well Fed: game build 1.0.2.1 code found: buffs kept on, no hunger");
+    say("Well Fed: game build 1.0.2.1 code found: buffs kept on, no hunger, Focus kept outside combat");
     return true;
 }
 

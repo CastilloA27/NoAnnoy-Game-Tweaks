@@ -40,6 +40,8 @@ wellfed::WellFed* g_mod = nullptr;
 void onBuffs(uintptr_t, pengvin_config_id_t, bool value) noexcept { g_mod->setBuffs(value); }
 void onNoHunger(uintptr_t, pengvin_config_id_t, bool value) noexcept { g_mod->setNoHunger(value); }
 
+void onKeepFocus(uintptr_t, pengvin_config_id_t, bool value) noexcept { g_mod->setKeepFocus(value); }
+
 void onTick(uintptr_t, uint32_t, double dt, bool playerReady) noexcept {
     g_now += dt;
     g_mod->tick(g_now, playerReady);
@@ -69,8 +71,14 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
         PENGVIN_UTF8_LIT("Jason and Lucia never get hungry: their last meal is kept recent, so there is no Hungry notice "
                          "and no slower health regeneration."),
         true, onNoHunger, 0);
+    const auto keepFocus = cfg.register_bool(
+        cfg.ctx, PENGVIN_UTF8_LIT("keep_focus"), PENGVIN_UTF8_LIT("Focus drains only in combat"),
+        PENGVIN_UTF8_LIT("Using Focus costs nothing until you are in a fight. It drains as usual while you are fighting "
+                         "someone or someone is fighting you, and for 3 seconds after."),
+        true, onKeepFocus, 0);
     mod.setBuffs(buffs ? cfg.get_bool(cfg.ctx, buffs) : true);
     mod.setNoHunger(noHunger ? cfg.get_bool(cfg.ctx, noHunger) : true);
+    mod.setKeepFocus(keepFocus ? cfg.get_bool(cfg.ctx, keepFocus) : true);
     callbacks->tick = onTick;
     log(build ? "Well Fed " MOD_VERSION " loaded (game build 1.0.2.1)"
               : "Well Fed " MOD_VERSION " loaded (not game build 1.0.2.1: limited)");

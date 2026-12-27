@@ -27,6 +27,10 @@ struct World {
     alignas(16) uint8_t ability[0x80] = {};
     alignas(16) uint8_t slot[0x10] = {};
     List focusList;
+    alignas(16) uint8_t slots[2][0x10] = {};   // the ability slots Focus uses
+    float meter[2][3] = {{17, 0, 17}, {17, 0, 17}};  // max, replacement max, level
+    bool active[2] = {false, false}, inCombat = false, setWorks = true;
+    int attackers = 0, meterSets = 0;
     alignas(16) uint8_t healthComp[0x30] = {};
     alignas(16) uint8_t healthObj[0x100] = {};
     uint32_t staminaTypes[4] = {}, focusTypes[4] = {};
@@ -49,8 +53,11 @@ void setup() {
     w.focusList.data = w.focusTypes;
     w.focusTypes[0] = 0xC;
     uint64_t slotPtr = reinterpret_cast<uintptr_t>(w.slot), none = 0;
-    std::memcpy(w.ability + 0x70, &none, 8);
-    std::memcpy(w.ability + 0x78, &slotPtr, 8);
+    for (int s = 0; s < 2; ++s) {
+        const uint64_t at = reinterpret_cast<uintptr_t>(w.slots[s]);
+        std::memcpy(w.ability + 0x70 + 8 * s, &at, 8);
+    }
+    (void)none, (void)slotPtr;
     uint64_t obj = reinterpret_cast<uintptr_t>(w.healthObj);
     std::memcpy(w.healthComp + 0x20, &obj, 8);
     recharge() = 1.f;
@@ -74,7 +81,26 @@ bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t rc) {
         case 0x20D007B80AB8D37Full: put(w.faded); break;
         case 0x6F9A64F38E2B40A7ull: put(0); break;
         case 0xAD6886E212DF34E0ull: put(0); break;
-        case 0xA062B76B21937A68ull: assert(n == 3 && me && a[2] == 0); put(w.focusEnabled); break;
+        case 0xA062B76B21937A68ull: assert(n == 3 && me && a[2] < 2); put(w.focusEnabled); break;
+        case 0x82569A0F4E9DDC34ull: assert(n == 3 && me && a[2] < 2); put(w.active[a[2]]); break;
+        case 0x74C5D2DAF356C98Eull: {
+            assert(n == 4 && me && a[2] < 2);
+            float* m = w.meter[a[2]];
+            const float f = fromCell(a[3]);
+            assert(f >= 0 && f <= 1);
+            if (w.setWorks) m[2] = f * (m[1] > 0 ? m[1] : m[0]);
+            ++w.meterSets;
+            break;
+        }
+        case 0x9959D871B7A60E03ull: assert(n == 4 && me && !a[2] && !a[3]); put(w.inCombat); break;
+        case 0x72FB8748ABF848D7ull: assert(n == 3 && me); put(a[2] == 1u << 29 ? uint64_t(w.attackers) : 0); break;
+        case 0xCB46515410D66217ull: {
+            assert(n == 3 && me && a[2] < 2);
+            uint32_t u;
+            std::memcpy(&u, &w.meter[a[2]][2], 4);
+            put(u);
+            break;
+        }
         case 0xB47AFE1F79A7F3ABull: case 0x5C7300FDB87C96D6ull: case 0x21568C7116B0B85Bull: {
             assert(n == 4 && me && a[2] == 1);
             const int b = id == 0xB47AFE1F79A7F3ABull ? 0 : id == 0x5C7300FDB87C96D6ull ? 1 : 2;
@@ -86,7 +112,7 @@ bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t rc) {
         case 0x57C5EAAF21E4E6F8ull: assert(n == 3 && me); if (w.rechargeWired) recharge() = fromCell(a[2]); ++w.rechargeSets; break;
         case 0x158C3F087DC97878ull: put(200); break;
         case 0x17CDB10CB8FF5BE9ull: put(200); break;
-        case 0x76C5574A88A5E358ull: case 0x49EC11AA34BD501Dull: case 0xCB46515410D66217ull: put(0x42C80000); break;
+        case 0x76C5574A88A5E358ull: case 0x49EC11AA34BD501Dull: put(0x42C80000); break;
         default: std::printf("unexpected native %llx\n", (unsigned long long)id); assert(false);
     }
     return true;
@@ -97,6 +123,7 @@ const Head kHeads[] = {
     {0x526E340, {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x86, 0x8F}}, {0x2B80FF0, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC}},
     {0x50DBE50, {0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D}}, {0x037BC80, {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x17, 0x00, 0x00}},
     {0x1248370, {0x48, 0x85, 0xC9, 0x74, 0x0B, 0x8B, 0x89, 0x9C}}, {0x5A0DE80, {0x48, 0x85, 0xC9, 0x74, 0x0A, 0x48, 0x89, 0xC8}},
+    {0x0388C40, {0x56, 0x48, 0x83, 0xEC, 0x20, 0xF6, 0x81, 0xAC}},
     {0x02837D0, {0x56, 0x48, 0x83, 0xEC, 0x20, 0xF6, 0x81, 0xAC}}, {0x5049640, {0xB8, 0x11, 0x05, 0x00, 0x00, 0x48, 0x8D, 0x15}},
 };
 
@@ -187,7 +214,14 @@ bool win64(uintptr_t func, const uint64_t* a, size_t n, uint64_t* rax) {
             break;
         }
         case 0x1248370: assert(n == 1); v = reinterpret_cast<uintptr_t>(w.ability); break;
-        case 0x5A0DE80: assert(n == 3 && a[2] == 2); v = a[0] ? a[0] : a[1]; break;
+        case 0x0388C40: {
+            assert(n == 1);
+            const int s = a[0] == reinterpret_cast<uintptr_t>(w.slots[1]);
+            assert(s || a[0] == reinterpret_cast<uintptr_t>(w.slots[0]));
+            v = reinterpret_cast<uintptr_t>(w.meter[s]) - 0x38;
+            break;
+        }
+        case 0x5A0DE80: assert(n == 3 && a[2] == 2); v = reinterpret_cast<uintptr_t>(w.slot); break;
         case 0x02837D0: assert(n == 1 && a[0] == reinterpret_cast<uintptr_t>(w.slot)); v = reinterpret_cast<uintptr_t>(&w.focusList); break;
         case 0x5049640: assert(n == 1 && a[0] == 0x60123); v = reinterpret_cast<uintptr_t>(w.healthComp); break;
         default: std::printf("unexpected title call +%zx\n", size_t(rva)); assert(false);
@@ -382,6 +416,105 @@ int main() {
         run(g5, wellfed::WellFed::kSettle + 5);
         assert(mealOf(0) == now - 200000 && mealOf(1) == now);
         arenaUp = false;
+        w = saved;
+    }
+
+    // Focus: kept outside combat, drained in it.
+    for (int slot = 0; slot < 2; ++slot) {
+        World saved = w;
+        w = World{};
+        setup();
+        wellfed::WellFed f({call, readMem, writeMem, win64, kBase, log});
+        run(f, wellfed::WellFed::kSettle + 1);
+        float* m = w.meter[slot];
+        auto use = [&](double secs, float perSec = 1.f) {  // Focus on, draining
+            w.active[slot] = true;
+            for (double end = t + secs; t < end; t += 1.0 / 30) {
+                m[2] = m[2] - perSec / 30 > 0 ? m[2] - perSec / 30 : 0;
+                f.tick(t, true);
+            }
+            w.active[slot] = false;
+        };
+        assert(w.meterSets == 0);
+        use(60);  // far longer than a full meter
+        assert(std::fabs(m[2] - 17) < 1e-3f && w.meterSets > 1000);
+        // In a fight, either side's doing: drains, and is not given back afterwards.
+        w.inCombat = true;
+        use(3);
+        assert(std::fabs(m[2] - 14) < 0.12f);
+        w.inCombat = false, w.attackers = 2;
+        use(3);
+        assert(std::fabs(m[2] - 11) < 0.12f);
+        w.attackers = 0;
+        use(2);  // a lull: still the fight
+        assert(std::fabs(m[2] - 9) < 0.12f);
+        run(f, 2);
+        const float left = m[2];
+        use(20);  // over: held where it was left, not refilled
+        assert(std::fabs(m[2] - left) < 1e-3f);
+        // Earned Focus counts; what starting Focus costs comes back.
+        m[2] = 12;
+        run(f, 0.1);
+        w.active[slot] = true, m[2] = 9;
+        f.tick(t += 1.0 / 30, true);
+        assert(std::fabs(m[2] - 12) < 1e-3f);
+        w.active[slot] = false;
+        run(f, 0.1);
+        // A mission setting the meter is left alone, also while Focus is on.
+        m[2] = 4.25f;
+        run(f, 1);
+        assert(m[2] == 4.25f);
+        w.active[slot] = true;
+        run(f, 0.1);
+        m[2] = 0;
+        run(f, 1);
+        assert(m[2] == 0);
+        w.active[slot] = false;
+        // Buffed maximum, then the buff ends: held at the lower maximum.
+        m[1] = 20, m[2] = 20;
+        run(f, 0.1);
+        use(5);
+        assert(std::fabs(m[2] - 20) < 1e-3f);
+        m[1] = 19, m[2] = 19;
+        run(f, 1);
+        use(5);
+        assert(std::fabs(m[2] - 19) < 1e-3f);
+        // Wasted, a new ped and Focus locked: the old level is not carried over.
+        w.dead = true;
+        run(f, 1);
+        m[2] = 5;
+        w.dead = false;
+        run(f, wellfed::WellFed::kSettle + 1);
+        assert(m[2] == 5);
+        w.pedA = 21, m[2] = 4.5f;
+        run(f, wellfed::WellFed::kSettle + 1);
+        assert(m[2] == 4.5f);
+        // Switched off: drains.
+        f.setKeepFocus(false);
+        use(2);
+        assert(m[2] < 2.6f);
+        f.setKeepFocus(true);
+        run(f, 0.1);
+        const float on = m[2];
+        use(2);
+        assert(std::fabs(m[2] - on) < 1e-3f);
+        // A setter that does nothing: no fight with the game, the meter just drains.
+        w.setWorks = false;
+        use(1);
+        assert(m[2] < on - 0.9f);
+        w = saved;
+    }
+    // Another build: never touched.
+    {
+        World saved = w;
+        w = World{};
+        setup();
+        w.engineOk = false;
+        wellfed::WellFed f({call, readMem, writeMem, win64, kBase, log});
+        run(f, wellfed::WellFed::kSettle + 1);
+        w.active[0] = true, w.meter[0][2] = 16;
+        run(f, 1);
+        assert(w.meterSets == 0 && w.meter[0][2] == 16);
         w = saved;
     }
 

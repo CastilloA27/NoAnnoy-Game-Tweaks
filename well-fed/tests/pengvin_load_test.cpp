@@ -66,11 +66,12 @@ int main(int argc, char** argv) {
     host.memory.call_win64 = callWin64;
     pengvin_mod_callbacks_t cb{};
     cb.size = sizeof cb;
-    assert(entry(&host, &cb) && cb.tick && bools == 2);
+    assert(entry(&host, &cb) && cb.tick && bools == 3);
     for (int f = 0; f < 30 * 5; ++f) cb.tick(cb.user, f, 1.0 / 30, true);
     assert(boosts == 3 && reads >= 1);
     onChange[0](0, 1, false);
     onChange[1](0, 2, false);
+    onChange[2](0, 3, false);
     std::printf("pengvin_load_test: ok (%d boosts)\n", boosts);
     return 0;
 }

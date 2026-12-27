@@ -6,9 +6,9 @@ A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb
 
 *Loot is outlined in a colour for its kind, here a bag in white and a pistol in red, and a light sweeps across it.*
 
-![Jason standing on grass by a creek, with white trails across the ground and the minimap at the bottom left](images/screenshot.jpg)
+![Focus switched on in the woods: Jason by a creek in a bright, full-colour scene, with white trails across the ground and the minimap at the bottom left](images/screenshot.jpg)
 
-*On foot by a creek in the woods, with the minimap in the corner.*
+*Focus with NoAnnoy: the screen gets brighter instead of darker.*
 
 **Highlights**
 - Loot, doors and usable things are outlined without Focus.

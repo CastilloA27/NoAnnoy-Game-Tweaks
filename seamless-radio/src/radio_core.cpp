@@ -185,6 +185,25 @@ void Radio::work(Handover& h, uintptr_t entity, const uint64_t handle[2], bool m
     }
 }
 
+// In a car the title silences the earbuds when the car's radio takes over, but it didn't see that if they were kept on
+// until then. Of two stations the one chosen last stays, in the car.
+void Radio::onlyOne(uintptr_t carAt, uintptr_t pedAt, double now) {
+    const Set s[2] = {look(carAt), look(pedAt)};
+    for (int i = 0; i < 2; ++i)
+        if (s[i].station != heard_[i]) heard_[i] = s[i].station, changed_[i] = now;
+    if (!s[0].on || !s[1].on) {
+        both_ = -1;
+        return;
+    }
+    if (both_ < 0) both_ = now;
+    if (now - both_ < .3) return;  // the title does it by itself, normally
+    both_ = -1;
+    if (s[1].station && s[1].station != s[0].station && changed_[1] > changed_[0]) retune(carAt, s[0].emitter, s[1].station);
+    const uint64_t a[3] = {ped_[0], ped_[1], 1};
+    native(TURN_ENTITY_RADIO_OFF, a, 3);
+    say("Seamless Radio: car and earbuds both played: only the car now (station %08X, earbuds %08X)", s[0].hash, s[1].hash);
+}
+
 void Radio::tick(double now, bool ready) {
     if (!ready) return forget();
     if (engine_ < 0) engine_ = verify() ? 1 : 0;
@@ -216,7 +235,8 @@ void Radio::tick(double now, bool ready) {
     const uint64_t asked = reinterpret_cast<uintptr_t>(standIn);
     const bool hasRadio = carAt && h_.read(uintptr_t(carAt) + 0x9C, standIn + 0x9C, 4) && (win64(kHasRadio.rva, &asked, 1, ok) & 0xFF) &&
                           !(set.keepEars && wearing_);
-    const bool running = seated && flag(GET_IS_VEHICLE_ENGINE_RUNNING, car, 2);
+    // Ready to play: its engine runs, or its radio is on already.
+    const bool running = seated && (flag(GET_IS_VEHICLE_ENGINE_RUNNING, car, 2) || (hasRadio && look(uintptr_t(carAt)).on));
     if (engine_ != 1) return forget();
     const int state = using_ | seated << 1 | hasRadio << 2 | wearing_ << 3;
     if (state != state_) {
@@ -293,6 +313,8 @@ void Radio::tick(double now, bool ready) {
         }
     }
     wasRunning_ = running;
+    if (set.toCar && running && hasRadio && !toCar_.active) onlyOne(uintptr_t(carAt), uintptr_t(pedAt), now);
+    else both_ = -1;
     bridging_ = wearing_ && ((toCar_.active && hasRadio && !running) || (toEars_.active && using_ && !seated));
     if (toEars_.active && wearing_) work(toEars_, uintptr_t(pedAt), ped, true, now, "the earbuds");
     else if (toEars_.active && now - toEars_.since > kGiveUp) toEars_ = {};  // no earbuds on

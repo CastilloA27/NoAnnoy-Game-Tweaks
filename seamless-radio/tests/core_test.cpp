@@ -46,7 +46,7 @@ bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t) {
         case 0x0430B50DC8065BD9ull: assert(n == 0); v[0] = !w.faded; break;
         case 0xD33613CFE552CF8Aull: assert(n == 2 && a[0] == 9); v[0] = w.engine; break;
         case 0x31B01D2DA84EFE7Bull: assert(n == 3 && a[2] == 1); { const int e = a[0] == 9 ? CAR : EARS; ++w.ons[e]; if (!w.stuck) on(e) = 1; } break;
-        case 0xE762788D92177600ull: assert(n == 3 && a[0] == 9); ++w.offs; on(CAR) = 0; break;
+        case 0xE762788D92177600ull: assert(n == 3 && (a[0] == 9 || a[0] == 7)); ++w.offs; on(a[0] == 9 ? CAR : EARS) = 0; break;
         default: assert(!"unexpected native");
     }
     if (r) r[0] = v[0], r[1] = v[1];
@@ -206,6 +206,17 @@ int main() {
         if (how < 2) assert(on(EARS) && tuned(EARS) == 0);
         if (how == 2 || how == 3) assert(!on(EARS));
         if (how == 4) assert(tuned(EARS) == 1);
+    }
+    {   // never both: the car's radio on before its engine counts as ready, and earbuds the title forgot are switched off
+        reset(); w.engine = false;
+        Radio r(host());
+        run(r, 1); w.usingCar = w.seated = true; run(r, 1); assert(r.bridging());
+        on(CAR) = 1; run(r, .1); assert(!r.bridging());
+        w.engine = true; run(r, 4); assert(on(CAR) && !on(EARS) && tuned(CAR) == 0);
+        tune(EARS, 2); on(EARS) = 1; run(r, 1);  // On Demand chosen in the car
+        assert(on(CAR) && !on(EARS) && tuned(CAR) == 2);
+        tune(CAR, 1); run(r, .1); on(EARS) = 1; run(r, 1); assert(tuned(CAR) == 1 && !on(EARS));  // the car's was chosen last
+        w.seated = false; run(r, .2); w.usingCar = false; run(r, 1); assert(on(EARS) && tuned(EARS) == 1);
     }
     {   // no silence on the way in: the headphones play on until the engine runs, however long that takes
         reset(); w.engine = false;

@@ -49,6 +49,7 @@ private:
     bool retune(uintptr_t entity, uintptr_t emitter, uintptr_t station);
     void begin(Handover& h, const Heard& what, double now, const char* where);
     void work(Handover& h, uintptr_t entity, const uint64_t handle[2], bool mayPlay, double now, const char* where);
+    void onlyOne(uintptr_t carAt, uintptr_t pedAt, double now);
     void forget();
     void say(const char* fmt, ...);
 
@@ -62,6 +63,8 @@ private:
     Heard ears_, car_;
     Heard ride_;            // what the player hears on a ride someone else drives: a skipped one ends without a handover
     bool passenger_ = false, cut_ = false;
+    uintptr_t heard_[2] = {0, 0};   // the last station of the car and of the earbuds, and since when
+    double changed_[2] = {0, 0}, both_ = -1;  // both_: since when they play at once
     double outAt_ = -1;     // on foot again after a skipped ride
     Handover toCar_, toEars_;
 };

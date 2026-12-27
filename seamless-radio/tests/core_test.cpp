@@ -23,7 +23,7 @@ enum { EARS, CAR };
 
 struct World {
     bool playing = true, cutscene = false, wearing = true, usingCar = false, seated = false, carRadio = true;
-    bool engine = true;
+    bool engine = true, driven = false, faded = false;
     bool routed = false, fail = false, stuck = false;
     int tunes[2] = {0, 0}, ons[2] = {0, 0}, offs = 0;
 } w;
@@ -42,6 +42,8 @@ bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t) {
         case 0x5729033625EDA6F2ull: v[0] = w.cutscene; break;
         case 0xE5D157829F6B52FEull: assert(n == 3 && a[0] == 7); v[0] = w.usingCar ? 9 : 0; v[1] = 0x1FFFF; break;
         case 0x124601077D955A79ull: assert(n == 2); v[0] = w.seated; break;
+        case 0x9C8175D8D69C4A3Eull: assert(n == 2 && a[0] == 9); v[0] = w.driven ? 8 : 7; break;
+        case 0x0430B50DC8065BD9ull: assert(n == 0); v[0] = !w.faded; break;
         case 0xD33613CFE552CF8Aull: assert(n == 2 && a[0] == 9); v[0] = w.engine; break;
         case 0x31B01D2DA84EFE7Bull: assert(n == 3 && a[2] == 1); { const int e = a[0] == 9 ? CAR : EARS; ++w.ons[e]; if (!w.stuck) on(e) = 1; } break;
         case 0xE762788D92177600ull: assert(n == 3 && a[0] == 9); ++w.offs; on(CAR) = 0; break;
@@ -187,6 +189,23 @@ int main() {
         reset(); tune(EARS, 3);
         Radio off(host());
         run(off, 1); w.usingCar = true; run(off, .8); assert(tuned(CAR) == 1);
+    }
+    for (int how = 0; how < 5; ++how) {  // a taxi ride, skipped by a fade or a cutscene: the headphones pick it up again
+        reset(); w.driven = how != 2;  // 2: the player's own car
+        Radio r(host());
+        run(r, 1); getIn(r); run(r, 5);
+        assert(on(CAR) && tuned(CAR) == 0);
+        if (how == 3) on(CAR) = 0, run(r, 5);  // switched off during the ride: stays off
+        w.faded = true; w.cutscene = how == 1; run(r, .5);
+        on(CAR) = 0; run(r, 6);
+        w.usingCar = w.seated = false; run(r, 5);  // still dark
+        assert(!on(EARS) || how != 1);
+        w.cutscene = false; w.faded = false;
+        if (how == 4) on(EARS) = 1, tune(EARS, 1);  // the title did it: left alone
+        run(r, 3);
+        if (how < 2) assert(on(EARS) && tuned(EARS) == 0);
+        if (how == 2 || how == 3) assert(!on(EARS));
+        if (how == 4) assert(tuned(EARS) == 1);
     }
     {   // no silence on the way in: the headphones play on until the engine runs, however long that takes
         reset(); w.engine = false;

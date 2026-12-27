@@ -16,6 +16,8 @@ constexpr uint64_t IS_PLAYER_SWITCH_IN_PROGRESS = 0xAD6886E212DF34E0ull;  // [0]
 constexpr uint64_t GET_VEHICLE_PED_IS_USING = 0xE5D157829F6B52FEull;      // [3] ped, BOOL -> Vehicle, from opening the door
 constexpr uint64_t IS_PED_SITTING_IN_ANY_VEHICLE = 0x124601077D955A79ull; // [2] ped -> BOOL
 constexpr uint64_t GET_IS_VEHICLE_ENGINE_RUNNING = 0xD33613CFE552CF8Aull; // [2] vehicle -> BOOL
+constexpr uint64_t GET_DRIVER_OF_VEHICLE = 0x9C8175D8D69C4A3Eull;         // [2] vehicle -> Ped [2]
+constexpr uint64_t IS_SCREEN_FADED_IN = 0x0430B50DC8065BD9ull;            // [0] -> BOOL
 constexpr uint64_t TURN_ENTITY_RADIO_ON = 0x31B01D2DA84EFE7Bull;          // [3] entity, BOOL -> BOOL
 constexpr uint64_t TURN_ENTITY_RADIO_OFF = 0xE762788D92177600ull;         // [3] entity, BOOL -> BOOL
 
@@ -133,6 +135,7 @@ bool Radio::retune(uintptr_t entity, uintptr_t emitter, uintptr_t station) {
 }
 
 void Radio::forget() {
+    cut_ = cut_ || (passenger_ && ride_.station);
     ears_ = car_ = {};
     toCar_ = toEars_ = {};
     wasUsing_ = wasSeated_ = wasRunning_ = wearing_ = bridging_ = false;
@@ -191,6 +194,7 @@ void Radio::tick(double now, bool ready) {
     h_.call(PLAYER_PED_ID, nullptr, 0, ped, 2);
     if (ped[0] != ped_[0] || ped[1] != ped_[1]) {
         forget();
+        ride_ = {}, passenger_ = cut_ = false, outAt_ = -1;
         ped_[0] = ped[0], ped_[1] = ped[1];
     }
     const uint64_t player = uint32_t(native(GET_PLAYER_INDEX));
@@ -227,6 +231,16 @@ void Radio::tick(double now, bool ready) {
         if (s.on) native(TURN_ENTITY_RADIO_OFF, a, 3);
     }
 
+    const bool shown = flag(IS_SCREEN_FADED_IN);
+    if (seated) {
+        uint64_t driver[2] = {0, 0};
+        h_.call(GET_DRIVER_OF_VEHICLE, car, 2, driver, 2);
+        passenger_ = driver[0] && driver[0] != ped[0];
+        if (!passenger_ && shown) ride_ = {}, cut_ = false;
+        if (passenger_ && !shown && ride_.station) cut_ = true;
+        outAt_ = -1;
+    }
+
     // What is playing, kept fresh for the moment of a handover.
     if (!using_ && wearing_ && !toEars_.active) {
         const Set s = look(uintptr_t(pedAt));
@@ -235,12 +249,20 @@ void Radio::tick(double now, bool ready) {
     }
     if (seated && hasRadio && !toCar_.active) {
         const Set s = look(uintptr_t(carAt));
-        if (s.on && s.station) car_ = {s.station, s.hash, now};
-        else if (s.emitter && now - car_.at > kSwitchedOff) car_ = {};  // switched off, not just the engine on the way out
+        if (s.on && s.station) {
+            car_ = {s.station, s.hash, now};
+            if (passenger_ && shown) ride_ = car_;
+        }
+        else if (s.emitter && now - car_.at > kSwitchedOff) {
+            car_ = {};  // switched off, not just the engine on the way out
+            if (shown && !cut_) ride_ = {};
+        }
     }
 
     if (using_ && !wasUsing_) {
         toEars_ = {};
+        ride_ = wearing_ && now - ears_.at <= kFresh ? ears_ : Heard{};
+        passenger_ = cut_ = false;
         if (set.toCar) begin(toCar_, ears_, now, "the car");
         ears_ = {};
     }
@@ -250,6 +272,16 @@ void Radio::tick(double now, bool ready) {
         car_ = {};
     }
     if (!using_) toCar_ = {};
+    if (!using_ && ride_.station) {  // out: handed over just now, or put down somewhere else after a skip
+        if (outAt_ < 0) outAt_ = now;
+        const bool playing = look(uintptr_t(pedAt)).on;
+        if (!cut_ || playing || toEars_.active || !set.toEars || now - outAt_ > kGiveUp) ride_ = {}, passenger_ = cut_ = false;
+        else if (shown && wearing_) {
+            ride_.at = now;
+            begin(toEars_, ride_, now, "the earbuds, after a skipped ride");
+            ride_ = {}, passenger_ = cut_ = false;
+        }
+    }
     wasUsing_ = using_, wasSeated_ = seated;
 
     if (toCar_.active) {

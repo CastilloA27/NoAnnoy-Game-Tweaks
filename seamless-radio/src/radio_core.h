@@ -60,6 +60,9 @@ private:
     bool wearing_ = false, wasUsing_ = false, wasSeated_ = false, wasRunning_ = false;
     uint64_t ped_[2] = {0, 0};
     Heard ears_, car_;
+    Heard ride_;            // what the player hears on a ride someone else drives: a skipped one ends without a handover
+    bool passenger_ = false, cut_ = false;
+    double outAt_ = -1;     // on foot again after a skipped ride
     Handover toCar_, toEars_;
 };
 

@@ -61,6 +61,11 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     g_mod = &mod;
 
     const pengvin_config_api_t& cfg = host->config;
+    const auto keepFocus = cfg.register_bool(
+        cfg.ctx, PENGVIN_UTF8_LIT("keep_focus"), PENGVIN_UTF8_LIT("Focus drains only in combat"),
+        PENGVIN_UTF8_LIT("Using Focus costs nothing until you are in a fight. It drains as usual while you are fighting "
+                         "someone or someone is fighting you, and for 3 seconds after."),
+        true, onKeepFocus, 0);
     const auto buffs = cfg.register_bool(
         cfg.ctx, PENGVIN_UTF8_LIT("buffs"), PENGVIN_UTF8_LIT("Food and drink buffs always on"),
         PENGVIN_UTF8_LIT("Health, stamina and Focus stay buffed, as after a meal, an energy drink and a coffee: "
@@ -71,11 +76,6 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
         PENGVIN_UTF8_LIT("Jason and Lucia never get hungry: their last meal is kept recent, so there is no Hungry notice "
                          "and no slower health regeneration."),
         true, onNoHunger, 0);
-    const auto keepFocus = cfg.register_bool(
-        cfg.ctx, PENGVIN_UTF8_LIT("keep_focus"), PENGVIN_UTF8_LIT("Focus drains only in combat"),
-        PENGVIN_UTF8_LIT("Using Focus costs nothing until you are in a fight. It drains as usual while you are fighting "
-                         "someone or someone is fighting you, and for 3 seconds after."),
-        true, onKeepFocus, 0);
     mod.setBuffs(buffs ? cfg.get_bool(cfg.ctx, buffs) : true);
     mod.setNoHunger(noHunger ? cfg.get_bool(cfg.ctx, noHunger) : true);
     mod.setKeepFocus(keepFocus ? cfg.get_bool(cfg.ctx, keepFocus) : true);

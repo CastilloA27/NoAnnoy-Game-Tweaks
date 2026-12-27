@@ -1,9 +1,9 @@
 //! Compiles NoAnnoy: its own front end and the four parts from their folders. No C++ runtime: only libc and libm.
-const PARTS: [(&str, &str, &str); 4] = [
-    ("leonida-senses", "senses", "senses_core.cpp"),
-    ("seamless-radio", "radio", "radio_core.cpp"),
-    ("well-fed", "food", "wellfed_core.cpp"),
-    ("no-raid-cops", "raids", "raid_core.cpp"),
+const PARTS: [(&str, &str, &[&str]); 4] = [
+    ("leonida-senses", "senses", &["senses_core.cpp", "outline_gpu.cpp"]),
+    ("seamless-radio", "radio", &["radio_core.cpp"]),
+    ("well-fed", "food", &["wellfed_core.cpp"]),
+    ("no-raid-cops", "raids", &["raid_core.cpp"]),
 ];
 
 fn cpp() -> cc::Build {
@@ -28,13 +28,13 @@ fn main() {
     let version = std::env::var("CARGO_PKG_VERSION").expect("cargo sets the version");
     let version = format!("\"{version}\"");
     cpp().define("MOD_VERSION", version.as_str()).file("src/noannoy.cpp").compile("noannoy_front");
-    for (folder, name, core) in PARTS {
+    for (folder, name, cores) in PARTS {
         println!("cargo::rerun-if-changed=../{folder}/src");
         cpp()
             .define("MOD_VERSION", version.as_str())
             .define("mod_entry", format!("{name}_entry").as_str())
             .file(format!("../{folder}/src/pengvin_mod.cpp"))
-            .file(format!("../{folder}/src/{core}"))
+            .files(cores.iter().map(|core| format!("../{folder}/src/{core}")))
             .compile(&format!("noannoy_{name}"));
     }
     println!("cargo::rustc-cdylib-link-arg=-Wl,-z,defs");

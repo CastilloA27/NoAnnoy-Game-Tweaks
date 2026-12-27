@@ -18,6 +18,7 @@ fn main() {
         .flag("-fno-threadsafe-statics")
         .file("src/pengvin_mod.cpp")
         .file("src/senses_core.cpp")
+        .file("src/outline_gpu.cpp")
         .compile("mod_cpp");
     println!("cargo::rustc-cdylib-link-arg=-Wl,-z,defs");
     println!("cargo::rustc-cdylib-link-arg=-lm");

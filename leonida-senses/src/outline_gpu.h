@@ -1,0 +1,28 @@
+// Draws highlights into the title's scene, before upscaling and before its HUD and menus: they are hidden by what stands
+// in front of them, move with the frame, and never cover a menu. Vulkan only; no title addresses.
+#pragma once
+#include <cstdint>
+
+#include "pengvin_mod.h"
+
+namespace outline {
+
+struct View {              // of the frame being drawn
+    float axes[3][3];      // the camera's right, up and back in the world
+    float at[3];           // where it is
+    float sx, sy, jx, jy;  // projection: scales, and the frame's jitter
+    float near;
+};
+struct Thing {
+    float axes[3][3], at[3];  // its own axes in the world, its origin
+    float lo[3], hi[3];       // its box, along them
+    float colour[3], strength;
+    uint32_t flags;           // of kOutline, kTint, kDot
+};
+enum : uint32_t { kOutline = 1, kTint = 2, kDot = 4 };  // kDot: a dot at the origin, seen through everything
+
+// In a pre-upscale hook. WIDTH: pixels at 1440 lines. False: this device or these images can't be used.
+bool draw(const pengvin_pre_upscale_frame_t& frame, const View& view, const Thing* things, int count, float width);
+const char* problem();  // why draw said no
+
+}  // namespace outline

@@ -49,18 +49,15 @@ int main(int argc, char** argv) {
     host.input.pad_state = [](uint32_t, pengvin_pad_t*) { return false; };
     host.hooks.stage_entry = [](uintptr_t, uintptr_t a, const uint8_t*, size_t, pengvin_hook_callback_fn, pengvin_hook_callback_fn, uintptr_t, const uint64_t*) { return hooks.insert(std::to_string(a)).second; };
     host.hooks.stage_call = [](uintptr_t, uintptr_t a, uintptr_t, pengvin_hook_callback_fn, pengvin_hook_callback_fn, uintptr_t, const uint64_t*, bool) { return hooks.insert(std::to_string(a)).second; };
+    host.world.register_pre_upscale = [](uintptr_t, pengvin_pre_upscale_hook_fn, uintptr_t) { return uint64_t(1); };
     host.natives.invoke = [](uint64_t, const uint64_t*, size_t, uint64_t* r, size_t n) { for (size_t i = 0; r && i < n; ++i) r[i] = 0; return true; };
     host.memory.read = [](uintptr_t, uint8_t* out, size_t n) { for (size_t i = 0; i < n; ++i) out[i] = 0xCC; return true; };
     host.memory.write = [](uintptr_t, const uint8_t*, size_t) { assert(!"no writes on unknown code"); return false; };
     host.memory.call_win64 = [](uintptr_t, const uint64_t*, size_t, uint64_t*, uint32_t*) { assert(!"no title calls on unknown code"); return false; };
-    assert(entry(&host, &cb) && cb.tick && cb.overlay);
+    assert(entry(&host, &cb) && cb.tick && !cb.overlay);
     for (const char* k : {"style", "full_speed", "radio_stay_on", "food_buffs", "food_keep_focus", "raids_enabled"}) assert(keys.count(k));
-    assert(labels.count("Raids: Notification") && labels.count("Focus drains only in combat"));
+    for (const auto& l : labels) assert(l.find(": ") != std::string::npos);  // every row says which group it is in
     for (const char* p : {"Leonida Senses", "Seamless Radio", "Well Fed", "No Raid Cops"}) assert(logs.find(p) != std::string::npos);
     for (int f = 0; f < 90; ++f) cb.tick(cb.user, uint32_t(f), 1.0 / 30, f > 10);
-    pengvin_overlay_t o{};
-    o.size = sizeof o;
-    o.width = 1920, o.height = 1080;
-    cb.overlay(cb.user, &o);
     std::printf("%zu settings, pengvin_load_test: ok\n", keys.size());
 }

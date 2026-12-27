@@ -20,7 +20,7 @@ struct Host {
 
 enum Kind : uint8_t { kUsable, kCash, kDrugs, kValuables, kWeapons, kKinds };
 
-enum Style : uint32_t { kSweep, kOutline, kBrackets, kBox, kSweepOutline, kStyles };
+enum Style : uint32_t { kSweep, kOutline, kTint, kOutlineTint, kSweepOutline, kStyles };
 
 struct Settings {
     uint32_t style = kSweep;
@@ -32,10 +32,9 @@ struct Settings {
     bool fullSpeed = true, slowDriving = true, noLimit = true, hold = true;
 };
 
-struct Marker { float x, y, alpha; Kind kind; };  // x, y: fractions of the screen
 
-// A target's bounds on screen. at: the box's corners (bit 0: x, 1: y, 2: z); hull: the ones around its silhouette, in order.
-struct Shape { float at[8][2]; uint8_t hull[8]; int hulls; float alpha; Kind kind; };
+// Something to draw into the scene: its axes and origin in the world, its box along them. For a DOT only at counts.
+struct Mark { float axes[3][3], at[3], lo[3], hi[3], alpha; Kind kind; bool dot; };
 
 class Senses {
 public:
@@ -44,10 +43,10 @@ public:
 
     // Every script frame. CHORD: L3 + R3 are both down. KEY: the mod's own hold button is down.
     void tick(double now, bool ready, bool chord, bool key);
-    int markers(Marker* out, int cap) const;  // the last tick's
-    int shapes(Shape* out, int cap) const;
+    int marks(Mark* out, int cap) const;  // the last tick's
+    bool scene = false;  // the front end can draw them into the scene; if not, there is only the sweep
 
-    static constexpr int kMaxTargets = 48, kMaxObjects = 512, kMaxMarkers = 12, kMaxShapes = 16, kMaxDots = 10;
+    static constexpr int kMaxTargets = 48, kMaxObjects = 512, kMaxMarks = 64, kMaxDots = 10;
     static constexpr double kPoll = 0.25, kScan = 0.2, kCombatGrace = 3.0, kAfterFocus = 0.6;
     static constexpr double kHoldTime = 0.35;  // a shorter press is a tap: Focus stays on, as in the game
     static constexpr float kUsableRange = 12.f;
@@ -72,9 +71,7 @@ private:
     void offer(const Entity& e, Kind kind, float range);
     void outline(Target& t, bool on);
     void drawing(bool on);
-    void project();
-    void projectShapes();
-    bool onScreen(const Vec& v, float& x, float& y);
+    void mark();
     void syncDots();
     void dropDot(Target& t);
     void clear(bool world);
@@ -95,10 +92,8 @@ private:
     float titleColour_[4] = {}, colour_[3] = {};
     Target targets_[kMaxTargets];
     int count_ = 0;
-    Marker markers_[kMaxMarkers];
-    int markerCount_ = 0;
-    Shape shapes_[kMaxShapes];
-    int shapeCount_ = 0;
+    Mark marks_[kMaxMarks];
+    int markCount_ = 0;
     unsigned scans_ = 0, faults_ = 0;
     int loggedSpeed_ = -1;
     bool loggedFirst_ = false, loggedLimit_ = false;

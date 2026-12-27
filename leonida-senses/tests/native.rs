@@ -22,6 +22,12 @@ fn core() {
 }
 
 #[test]
+fn outlines_on_the_gpu() {
+    // Says so and passes on a machine without a Vulkan device.
+    compile_and_run("outline_test", &["tests/outline_test.cpp", "src/outline_gpu.cpp"], &["-lvulkan"], &[]);
+}
+
+#[test]
 fn built_library() {
     // `cargo test` alone doesn't place the library anywhere fixed, so build it into a folder of its own.
     let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("library");

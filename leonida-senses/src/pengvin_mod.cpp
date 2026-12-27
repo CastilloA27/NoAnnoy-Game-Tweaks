@@ -1,14 +1,15 @@
 // Leonida Senses for PengVIn: a native mod (ABI v1). Settings: Pause > PengVIn > Mods > Leonida Senses.
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 
+#include "outline_gpu.h"
 #include "pengvin_mod.h"
 #include "senses_core.h"
 
 namespace {
 
-using senses::Marker;
 
 constexpr uint32_t kTitleTimestamp = 0x6AF783D4u, kTitleImageSize = 0x0B06D000u;  // title build 1.0.2.1
 constexpr uint32_t kChord = PENGVIN_PAD_LEFT_THUMB | PENGVIN_PAD_RIGHT_THUMB;
@@ -18,15 +19,15 @@ senses::Senses* g_mod = nullptr;
 pengvin_action_id_t g_hold = 0;
 double g_now = 0;
 
-// The last tick's markers, handed from the script thread to the overlay's.
+// The last tick's marks, handed from the script thread to the one that draws.
 struct Shared {
     char lock = 0;
     int count = 0;
     double at = 0;
-    Marker list[senses::Senses::kMaxMarkers];
-    int shapes = 0;
-    senses::Shape shape[senses::Senses::kMaxShapes];
+    senses::Mark list[senses::Senses::kMaxMarks];
 } g_shared;
+double g_drawn = -1e9;  // when the title last gave us a frame to draw into
+bool g_refused = false;
 
 // White, gold, blue, green, red, and for outlines a colour by kind.
 constexpr float kPalette[5][3] = {{1, 1, 1}, {1, .72f, .25f}, {.3f, .65f, 1}, {.35f, .95f, .5f}, {1, .35f, .3f}};
@@ -96,71 +97,80 @@ void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
         chord = g_host->input.pad_state(slot, &pad) && (pad.buttons & kChord) == kChord;
     }
     const bool key = g_hold && g_host->actions_ext.is_down(g_host->actions_ext.ctx, g_hold);
+    {
+        Lock lock;
+        g_mod->scene = !g_refused && wallClock() - g_drawn < 1;
+    }
     g_mod->tick(g_now, ready, chord, key);
-    Marker list[senses::Senses::kMaxMarkers];
-    const int n = g_mod->markers(list, senses::Senses::kMaxMarkers);
-    senses::Shape shape[senses::Senses::kMaxShapes];
-    const int shapes = g_mod->shapes(shape, senses::Senses::kMaxShapes);
+    static senses::Mark list[senses::Senses::kMaxMarks];
+    const int n = g_mod->marks(list, senses::Senses::kMaxMarks);
     Lock lock;
-    std::memcpy(g_shared.shape, shape, size_t(shapes) * sizeof *shape);
-    g_shared.shapes = shapes;
-    std::memcpy(g_shared.list, list, size_t(n) * sizeof(Marker));
+    std::memcpy(g_shared.list, list, size_t(n) * sizeof *list);
     g_shared.count = n;
     g_shared.at = wallClock();
 }
 
-void drawShape(const pengvin_overlay_t* s, const senses::Shape& o, const float* c, uint32_t style) {
-    const float width = float(g_thickness) * s->height / 1440;
-    const auto line = [&](float ax, float ay, float bx, float by) {
-        s->line(s->ctx, ax * s->width, ay * s->height, bx * s->width, by * s->height, c[0], c[1], c[2], .9f * o.alpha, width);
-    };
-    if (style == senses::kBox) {
-        for (int a = 0; a < 8; ++a)
-            for (int bit = 1; bit < 8; bit <<= 1)
-                if (!(a & bit)) line(o.at[a][0], o.at[a][1], o.at[a | bit][0], o.at[a | bit][1]);
-    } else if (style == senses::kBrackets) {
-        float l = 1, t = 1, r = 0, b = 0;
-        for (const auto& p : o.at) {
-            if (p[0] < l) l = p[0];
-            if (p[0] > r) r = p[0];
-            if (p[1] < t) t = p[1];
-            if (p[1] > b) b = p[1];
-        }
-        const float w = (r - l) * .25f, h = (b - t) * .25f;
-        for (int k = 0; k < 4; ++k) {
-            const float x = k & 1 ? r : l, y = k & 2 ? b : t;
-            line(x, y, k & 1 ? x - w : x + w, y);
-            line(x, y, x, k & 2 ? y - h : y + h);
-        }
-    } else {
-        for (int k = 0; k < o.hulls; ++k) {
-            const float *a = o.at[o.hull[k]], *b = o.at[o.hull[(k + 1) % o.hulls]];
-            line(a[0], a[1], b[0], b[1]);
-        }
+// The viewport the title is drawing: it has one for the frame being made and one for the frame being drawn.
+constexpr uintptr_t kViewports = 0xA94BBB0, kViewportStride = 0x730, kDrawnViewport = 0xA210D14;
+constexpr uintptr_t kViewInverse = 0xC0, kProjection = 0x2C0;  // row vectors: axes then place; scales, jitter, near
+bool readView(outline::View& v) {
+    uint32_t which = 0;
+    float m[4][4], p[4][4];
+    const uintptr_t base = g_host->title_base;
+    if (!readTitle(base + kDrawnViewport, &which, 4) || which > 1) return false;
+    const uintptr_t at = base + kViewports + which * kViewportStride;
+    if (!readTitle(at + kViewInverse, m, sizeof m) || !readTitle(at + kProjection, p, sizeof p)) return false;
+    for (int k = 0; k < 3; ++k) {
+        const float l = m[k][0] * m[k][0] + m[k][1] * m[k][1] + m[k][2] * m[k][2];
+        if (!(l > .98f && l < 1.02f)) return false;
+        std::memcpy(v.axes[k], m[k], sizeof v.axes[k]);
     }
+    std::memcpy(v.at, m[3], sizeof v.at);
+    v.sx = p[0][0], v.sy = p[1][1], v.jx = p[2][0], v.jy = p[2][1], v.near = -p[3][2];
+    return v.sx > .1f && v.sy > .1f && p[2][3] == -1 && v.near > 1e-3f && v.near < 1;
 }
 
-void onOverlay(uintptr_t, const pengvin_overlay_t* s) noexcept {
-    if (!s || s->size < offsetof(pengvin_overlay_t, circle) + sizeof s->circle || !s->circle) return;
-    Marker list[senses::Senses::kMaxMarkers];
-    senses::Shape shape[senses::Senses::kMaxShapes];
-    int n = 0, shapes = 0;
+// On the title's drawing thread, before its upscaler, its HUD and its menus.
+void onScene(uintptr_t, const pengvin_pre_upscale_frame_t* f) noexcept {
+    if (!f || f->size < sizeof *f || g_refused) return;
+    static senses::Mark list[senses::Senses::kMaxMarks];
+    static outline::Thing things[senses::Senses::kMaxMarks];
+    int n = 0;
     {
         Lock lock;
-        if (wallClock() - g_shared.at < 0.15) n = g_shared.count, shapes = g_shared.shapes;  // paused or loading: nothing new, so nothing shown
-        std::memcpy(list, g_shared.list, size_t(n) * sizeof(Marker));
-        std::memcpy(shape, g_shared.shape, size_t(shapes) * sizeof *shape);
+        const double now = wallClock();
+        g_drawn = now;
+        if (now - g_shared.at < .15) n = g_shared.count;  // paused or loading: nothing new, so nothing shown
+        std::memcpy(list, g_shared.list, size_t(n) * sizeof *list);
     }
-    static constexpr float kColour[senses::kKinds][3] = {{1, 1, 1}, {.42f, .95f, .55f}, {.76f, .5f, 1}, {1, .82f, .35f}, {1, .42f, .36f}};
-    for (int i = 0; i < shapes && s->line; ++i)
-        drawShape(s, shape[i], g_lineColour < 5 ? kPalette[g_lineColour] : kColour[shape[i].kind], g_mod->set.style);
-    const float r = s->height * .0032f;
+    outline::View view;
+    if (!n || !readView(view)) return;
+    static constexpr float kColour[senses::kKinds][3] = {{1, 1, 1}, {.2f, .9f, .3f}, {.55f, .25f, 1}, {1, .65f, .15f}, {1, .15f, .1f}};
+    const uint32_t style = g_mod->set.style;
+    const uint32_t flags = style == senses::kTint ? uint32_t(outline::kTint) : style == senses::kOutlineTint ? outline::kOutline | outline::kTint : uint32_t(outline::kOutline);
     for (int i = 0; i < n; ++i) {
-        const Marker& m = list[i];
-        const float* c = kColour[m.kind];
-        const float x = m.x * s->width, y = m.y * s->height;
-        s->circle(s->ctx, x, y, r * 1.7f, 0, 0, 0, .35f * m.alpha, 0);
-        s->circle(s->ctx, x, y, r, c[0], c[1], c[2], .85f * m.alpha, 0);
+        const senses::Mark& m = list[i];
+        outline::Thing& t = things[i];
+        std::memcpy(t.axes, m.axes, sizeof t.axes);
+        std::memcpy(t.at, m.at, sizeof t.at);
+        std::memcpy(t.lo, m.lo, sizeof t.lo);
+        std::memcpy(t.hi, m.hi, sizeof t.hi);
+        std::memcpy(t.colour, m.dot || g_lineColour > 4 ? kColour[m.kind] : kPalette[g_lineColour], sizeof t.colour);
+        t.strength = m.alpha;
+        t.flags = m.dot ? uint32_t(outline::kDot) : flags;
+    }
+    const bool ok = outline::draw(*f, view, things, n, float(g_thickness));
+    static bool said = false;
+    if (!said || !ok) {
+        said = true;
+        char text[128];
+        std::snprintf(text, sizeof text, "Leonida Senses: outlines are drawn into the scene (%ux%u)", f->color_width, f->color_height);
+        if (!ok) std::snprintf(text, sizeof text, "Leonida Senses: no outlines, only the light sweep: %s", outline::problem());
+        log(text);
+    }
+    if (!ok) {
+        Lock lock;
+        g_refused = true;
     }
 }
 
@@ -200,12 +210,12 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
 
     addBool("outlines", "Highlight without Focus", "Shows nearby loot, doors and usable things while Focus is off, in the style below. "
             "Never in a fight, a cutscene or a vehicle.", s.outlines);
-    static constexpr const char* kStyleNames[] = {"Light sweep", "Thin outline", "Corner brackets", "3D box", "Sweep and outline"};
+    static constexpr const char* kStyleNames[] = {"Light sweep", "Thin outline", "Tint", "Outline and tint", "Sweep and outline"};
     static constexpr const char* kSweepNames[] = {"White", "Gold", "Blue", "Green", "Red"};
     static constexpr const char* kLineNames[] = {"White", "Gold", "Blue", "Green", "Red", "By kind"};
     static_assert(sizeof kStyleNames / sizeof *kStyleNames == senses::kStyles);
-    addChoice("style", "Highlight style", "Outlines, brackets and boxes follow the thing's size and show through walls.", kStyleNames, s.style);
-    addChoice("line_colour", "Outline colour", "For outlines, brackets and boxes.", kLineNames, g_lineColour);
+    addChoice("style", "Highlight style", "Outlines and tints follow the thing's shape, and are hidden by what is in front of it. They need an upscaler on; without one you get the light sweep.", kStyleNames, s.style);
+    addChoice("line_colour", "Outline colour", "For outlines and tints.", kLineNames, g_lineColour);
     addInt("thickness", "Outline thickness", "", 1, 6, 1, g_thickness);
     addChoice("sweep_colour", "Sweep colour", "For the light sweep.", kSweepNames, g_sweepColour);
     addInt("brightness", "Sweep brightness", "In percent.", 10, 100, 10, s.brightness);
@@ -232,7 +242,7 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     g_hold = host->actions.register_action(host->actions.ctx, &hold);
 
     callbacks->tick = onTick;
-    callbacks->overlay = onOverlay;
+    if (build && !host->world.register_pre_upscale(host->world.ctx, onScene, 0)) log("Leonida Senses: no way into the scene: only the light sweep");
     log(build ? "Leonida Senses " MOD_VERSION " loaded (game build 1.0.2.1)"
               : "Leonida Senses " MOD_VERSION " loaded, but this isn't game build 1.0.2.1: it stays off");
     return true;

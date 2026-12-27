@@ -1,6 +1,5 @@
 #include "senses_core.h"
 
-#include <algorithm>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -24,7 +23,6 @@ constexpr uint64_t COUNT_PEDS_IN_COMBAT_WITH = 0x72FB8748ABF848D7ull;     // [3]
 constexpr uint64_t kCombatFilters[2] = {0, 1u << 29};                     // the two the scripts use for "any"
 constexpr uint64_t SPECIAL_ABILITY_ACTIVATE = 0xD4EA5753445EBFF9ull;      // [3] ped, slot
 constexpr uint64_t SPECIAL_ABILITY_DEACTIVATE = 0x10FE878A519C8447ull;    // [4] ped, slot, BOOL
-constexpr uint64_t GET_SCREEN_COORD = 0x3374F13934AF2850ull;              // [4] Vector3, float*, float* -> BOOL
 constexpr uint64_t BLIP_ADD_FOR_COORDS = 0x09692FFDAAB262ACull;           // [3] style, Vector3 -> Blip
 constexpr uint64_t BLIP_ADD_MODIFIER = 0x40E921D099D2C9B5ull;             // [2] blip, style
 constexpr uint64_t SET_BLIP_SCALE = 0x84D05DA82C78BBE9ull;                // [2] blip, float
@@ -195,7 +193,7 @@ void Senses::poll(double now) {
 }
 
 void Senses::tick(double now, bool ready, bool chord, bool key) {
-    markerCount_ = shapeCount_ = 0;
+    markCount_ = 0;
     if (!ready) {  // loading: the world, and everything outlined in it, is gone
         clear(false);
         ped_ = {};
@@ -221,8 +219,7 @@ void Senses::tick(double now, bool ready, bool chord, bool key) {
         nextScan_ = now + kScan;
         scan(now);
     }
-    if (set.markers) project();
-    if (set.outlines && set.style != kSweep) projectShapes();
+    mark();
 }
 
 // ---- Focus
@@ -407,7 +404,7 @@ void Senses::scan(double) {
         targets_[i] = targets_[--count_];
     }
     if (engine_ != 1) return;
-    const bool draw = set.outlines && count_ > 0 && (set.style == kSweep || set.style == kSweepOutline);
+    const bool draw = set.outlines && count_ > 0 && (set.style == kSweep || set.style == kSweepOutline || !scene);
     if (draw) drawing(true);
     for (int i = 0; i < count_; ++i) outline(targets_[i], draw);
     if (!draw) drawing(false);
@@ -425,74 +422,37 @@ void Senses::scan(double) {
 
 // ---- markers and minimap dots: loot only
 
-int Senses::markers(Marker* out, int cap) const {
-    const int n = markerCount_ < cap ? markerCount_ : cap;
-    std::memcpy(out, markers_, size_t(n) * sizeof(Marker));
+int Senses::marks(Mark* out, int cap) const {
+    const int n = markCount_ < cap ? markCount_ : cap;
+    std::memcpy(out, marks_, size_t(n) * sizeof(Mark));
     return n;
 }
 
-int Senses::shapes(Shape* out, int cap) const {
-    const int n = shapeCount_ < cap ? shapeCount_ : cap;
-    std::memcpy(out, shapes_, size_t(n) * sizeof(Shape));
-    return n;
-}
-
-bool Senses::onScreen(const Vec& v, float& sx, float& sy) {
-    alignas(16) const float at[4] = {v.x, v.y, v.z, 0};
-    alignas(16) float x[4] = {-1, 0, 0, 0}, y[4] = {-1, 0, 0, 0};
-    uint64_t a[4];
-    std::memcpy(a, at, 16);
-    a[2] = reinterpret_cast<uintptr_t>(x);
-    a[3] = reinterpret_cast<uintptr_t>(y);
-    if (!flag(GET_SCREEN_COORD, a, 4)) return false;
-    sx = x[0], sy = y[0];
-    return sx >= 0 && sx <= 1 && sy >= 0 && sy <= 1;
-}
-
-void Senses::projectShapes() {
-    for (int i = 0; i < count_ && shapeCount_ < kMaxShapes; ++i) {
+void Senses::mark() {
+    const bool boxes = set.outlines && set.style != kSweep;
+    for (int i = 0; i < count_ && markCount_ < kMaxMarks; ++i) {
         const Target& t = targets_[i];
         Entity e;
+        if (!entityById(t.id, e)) continue;
         uint64_t model = 0;
-        float m[3][4], lo[3], hi[3];
-        if (!entityById(t.id, e) || !h_.read(e.at + kModel, &model, 8) || !model || !h_.read(e.at + kMatrix, m, sizeof m) ||
-            !h_.read(uintptr_t(model) + kModelMin, lo, sizeof lo) || !h_.read(uintptr_t(model) + kModelMax, hi, sizeof hi))
-            continue;
-        bool ok = true;
-        for (int k = 0; k < 3; ++k) ok = ok && hi[k] > lo[k] && hi[k] - lo[k] < 12;
-        Shape& s = shapes_[shapeCount_];
-        for (int c = 0; c < 8 && ok; ++c) {  // partly off screen: not drawn
-            const float l[3] = {c & 1 ? hi[0] : lo[0], c & 2 ? hi[1] : lo[1], c & 4 ? hi[2] : lo[2]};
-            const Vec v = {e.pos.x + l[0] * m[0][0] + l[1] * m[1][0] + l[2] * m[2][0],
-                           e.pos.y + l[0] * m[0][1] + l[1] * m[1][1] + l[2] * m[2][1],
-                           e.pos.z + l[0] * m[0][2] + l[1] * m[1][2] + l[2] * m[2][2]};
-            ok = onScreen(v, s.at[c][0], s.at[c][1]);
+        float m[3][4];
+        Mark& b = marks_[markCount_];
+        if (boxes && h_.read(e.at + kModel, &model, 8) && model && h_.read(e.at + kMatrix, m, sizeof m) &&
+            h_.read(uintptr_t(model) + kModelMin, b.lo, sizeof b.lo) && h_.read(uintptr_t(model) + kModelMax, b.hi, sizeof b.hi)) {
+            bool ok = true;
+            for (int k = 0; k < 3; ++k) {
+                ok = ok && b.hi[k] > b.lo[k] && b.hi[k] - b.lo[k] < 12;
+                std::memcpy(b.axes[k], m[k], sizeof b.axes[k]);
+            }
+            b.at[0] = e.pos.x, b.at[1] = e.pos.y, b.at[2] = e.pos.z;
+            b.alpha = 1 - .5f * t.dist, b.kind = t.kind, b.dot = false;
+            if (ok) ++markCount_;
         }
-        if (!ok) continue;
-        uint8_t p[8] = {0, 1, 2, 3, 4, 5, 6, 7}, h[17];
-        std::sort(p, p + 8, [&](uint8_t a, uint8_t b) { return s.at[a][0] != s.at[b][0] ? s.at[a][0] < s.at[b][0] : s.at[a][1] < s.at[b][1]; });
-        const auto turn = [&](uint8_t a, uint8_t b, uint8_t c) {
-            return (s.at[b][0] - s.at[a][0]) * (s.at[c][1] - s.at[a][1]) - (s.at[b][1] - s.at[a][1]) * (s.at[c][0] - s.at[a][0]);
-        };
-        int n = 0;  // monotone chain: one side, then the other
-        for (int k = 0; k < 8; h[n++] = p[k++]) while (n >= 2 && turn(h[n - 2], h[n - 1], p[k]) <= 0) --n;
-        const int side = n + 1;
-        for (int k = 6; k >= 0; h[n++] = p[k--]) while (n >= side && turn(h[n - 2], h[n - 1], p[k]) <= 0) --n;
-        s.hulls = std::min(n - 1, 8);
-        std::memcpy(s.hull, h, size_t(s.hulls));
-        s.alpha = 1 - .6f * t.dist;
-        s.kind = t.kind;
-        ++shapeCount_;
-    }
-}
-
-void Senses::project() {
-    for (int i = 0; i < count_ && markerCount_ < kMaxMarkers; ++i) {
-        const Target& t = targets_[i];
-        if (t.kind == kUsable) continue;
-        float x, y;
-        if (!onScreen({t.pos.x, t.pos.y, t.pos.z + .25f}, x, y) || !(x > .02f && x < .98f && y > .02f && y < .98f)) continue;
-        markers_[markerCount_++] = {x, y, 1 - .6f * t.dist, t.kind};
+        if (!set.markers || t.kind == kUsable || markCount_ == kMaxMarks) continue;
+        Mark& d = marks_[markCount_++];
+        d = {};
+        d.at[0] = e.pos.x, d.at[1] = e.pos.y, d.at[2] = e.pos.z + .25f;
+        d.alpha = 1 - .6f * t.dist, d.kind = t.kind, d.dot = true;
     }
 }
 

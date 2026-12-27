@@ -81,16 +81,6 @@ bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t) {
         case 0x72FB8748ABF848D7ull: assert(n == 3); v = a[2] ? uint64_t(w.attackers) : 0; break;
         case 0xD4EA5753445EBFF9ull: assert(n == 3 && a[2] == 1); at<uint8_t>(ability[1], 0xA9) |= 2; ++w.on; break;
         case 0x10FE878A519C8447ull: assert(n == 4 && a[2] == 1); at<uint8_t>(ability[1], 0xA9) &= uint8_t(~2); ++w.off; break;
-        case 0x3374F13934AF2850ull: {
-            assert(n == 4 && a[2] % 16 == 0 && a[3] % 16 == 0);
-            float p[4];
-            std::memcpy(p, a, 16);
-            assert(std::fabs(p[1] - Y) < 1 && p[2] > Z - 1);
-            *reinterpret_cast<float*>(a[2]) = .5f + (p[0] - X) / 100;
-            *reinterpret_cast<float*>(a[3]) = .5f - (p[2] - Z) / 100;
-            v = 1;
-            break;
-        }
         case 0x09692FFDAAB262ACull: assert(n == 3 && a[0] == 0x7D199FA6u); v = uint64_t(w.nextBlip); w.blips.insert(w.nextBlip++); break;
         case 0x40E921D099D2C9B5ull: case 0x84D05DA82C78BBE9ull: assert(n == 2 && w.blips.count(int(a[0])) && a[1]); break;
         case 0xB8555AB50D3C3625ull: assert(n == 1 && w.blips.erase(*reinterpret_cast<int*>(a[0])) == 1); break;
@@ -198,8 +188,8 @@ int main() {
         run(m, 1);
         assert(w.glow.size() == 6 && std::fabs(colour()[0] - .6f) < .01f && colour()[2] < .2f);
         assert(w.blips.size() == 6);
-        Marker mk[12];
-        assert(m.markers(mk, 12) == 6 && mk[0].x > .5f);
+        static Mark mk[64];
+        assert(m.marks(mk, 64) == 6 && mk[0].dot && std::fabs(mk[0].at[1] - Y) < .01f);
         const int steady = w.submits;  // nothing changes: nothing is sent again
         run(m, 2);
         assert(w.submits == steady);
@@ -209,13 +199,13 @@ int main() {
         w.loot[addr(cash)] = 0;
         w.glow.erase(addr(cash));  // gone with the object
         run(m, 1);
-        assert(w.blips.size() == 5 && m.markers(mk, 12) == 5);
+        assert(w.blips.size() == 5 && m.marks(mk, 64) == 5);
         m.set.show[kDrugs] = false;
         run(m, 1);
         assert(!w.glow.count(addr(drugs)) && w.blips.size() == 4);
         m.set.dots = m.set.markers = false;
         run(m, 1);
-        assert(w.blips.empty() && m.markers(mk, 12) == 0 && w.glow.count(addr(gun)));
+        assert(w.blips.empty() && m.marks(mk, 64) == 0 && w.glow.count(addr(gun)));
         m.set.outlines = false;
         run(m, 1);
         assert(w.glow.empty() && colour()[0] == 0 && colour()[2] == 1);  // the title's colour is back
@@ -232,8 +222,8 @@ int main() {
         for (int k = 0; k < 5; ++k) {
             w.combat = k == 0; w.attackers = k == 1; w.driving = k == 2; w.cutscene = k == 3; focusActive(1, k == 4);
             run(m, 1);
-            Marker mk[4];
-            assert(w.glow.empty() && w.blips.empty() && colour()[2] == 1 && m.markers(mk, 4) == 0);
+            static Mark mk[4];
+            assert(w.glow.empty() && w.blips.empty() && colour()[2] == 1 && m.marks(mk, 4) == 0);
             w.combat = w.driving = w.cutscene = false; w.attackers = 0; focusActive(1, false);
             run(m, 4);
             assert(w.glow.size() == 2 && colour()[2] < 1);
@@ -242,9 +232,11 @@ int main() {
         run(m, .5, false, false, false);
         assert(w.submits == before && colour()[2] == 1);
     }
-    {   // outlines: around the object's own box, turned with it; the sweep stays off
+    {   // outlines: the object's own box and axes for the front end to draw; the sweep only where it can't
         reset();
         Senses m(real());
+        m.scene = true;
+        m.set.markers = false;
         m.set.style = kOutline;
         uint8_t* o = object(1, 2, 1);
         alignas(16) static uint8_t model[0x100];
@@ -252,14 +244,17 @@ int main() {
         at<uint64_t>(o, 0x20) = addr(model);
         for (int k = 0; k < 3; ++k) at<float>(o, 0x40 + 20 * size_t(k)) = 1;
         run(m, 1);
-        Shape s[4];
-        assert(m.shapes(s, 4) == 1 && s[0].hulls == 4 && w.glow.empty() && colour()[2] == 1);
-        assert(std::fabs(s[0].at[1][0] - s[0].at[0][0] - .02f) < .001f && std::fabs(s[0].at[0][1] - s[0].at[4][1] - .005f) < .001f);
-        m.set.style = kSweepOutline; run(m, 1); assert(m.shapes(s, 4) == 1 && w.glow.size() == 1);
-        m.set.style = kSweep; run(m, 1); assert(m.shapes(s, 4) == 0 && w.glow.size() == 1);
-        m.set.style = kBox; w.driving = true; run(m, 1); assert(m.shapes(s, 4) == 0 && w.glow.empty());
+        static Mark s[4];
+        assert(m.marks(s, 4) == 1 && !s[0].dot && s[0].lo[0] == -1 && s[0].hi[2] == .25f && s[0].axes[1][1] == 1 && s[0].axes[1][0] == 0);
+        assert(std::fabs(s[0].at[0] - X - 2) < .01f && s[0].kind == kCash && w.glow.empty() && colour()[2] == 1);
+        m.set.markers = true; run(m, 1); assert(m.marks(s, 4) == 2 && s[1].dot && std::fabs(s[1].at[2] - Z - .25f) < .01f);
+        m.scene = false; run(m, 1); assert(w.glow.size() == 1);  // no upscaler: the sweep instead
+        m.scene = true; run(m, 1); assert(w.glow.empty());
+        m.set.style = kSweepOutline; run(m, 1); assert(m.marks(s, 4) == 2 && w.glow.size() == 1);
+        m.set.style = kSweep; run(m, 1); assert(m.marks(s, 4) == 1 && s[0].dot && w.glow.size() == 1);
+        m.set.style = kTint; w.driving = true; run(m, 1); assert(m.marks(s, 4) == 0 && w.glow.empty());
         std::memset(o + 0x20, 0, 8);
-        w.driving = false; run(m, 1); assert(m.shapes(s, 4) == 0);  // no model: nothing
+        w.driving = false; run(m, 1); assert(m.marks(s, 4) == 1 && s[0].dot);  // no model: just the dot
     }
     {   // every switch off: the game is as it was, in and out of Focus
         reset();
@@ -270,8 +265,8 @@ int main() {
         focusActive(1, true);
         run(m, 1, true);
         run(m, 1);
-        Marker mk[4];
-        assert(!w.submits && colour()[2] == 1 && !w.writes && !w.on && !w.off && w.blips.empty() && !m.markers(mk, 4));
+        static Mark mk[4];
+        assert(!w.submits && colour()[2] == 1 && !w.writes && !w.on && !w.off && w.blips.empty() && !m.marks(mk, 4));
     }
     {   // speed: full on foot, slow driving by default, slow in fights; the title's own values come back
         reset();

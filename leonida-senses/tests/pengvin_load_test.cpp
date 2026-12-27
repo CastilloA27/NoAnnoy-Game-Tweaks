@@ -10,6 +10,7 @@
 
 namespace {
 int bools = 0, ints = 0, choices = 0, actions = 0, reads = 0;
+pengvin_pre_upscale_hook_fn scene = nullptr;
 void logFn(uintptr_t, pengvin_log_level_t, pengvin_utf8_t m) { std::printf("log: %.*s\n", int(m.len), reinterpret_cast<const char*>(m.data)); }
 }  // namespace
 
@@ -54,17 +55,16 @@ int main(int argc, char** argv) {
     };
     host.actions_ext.is_down = [](uintptr_t, pengvin_action_id_t) { return false; };
     host.input.pad_state = [](uint32_t slot, pengvin_pad_t* p) { p->buttons = PENGVIN_PAD_ALL_BUTTONS; return slot == 0; };
+    host.world.register_pre_upscale = [](uintptr_t, pengvin_pre_upscale_hook_fn fn, uintptr_t) { scene = fn; return uint64_t(1); };
     host.natives.invoke = [](uint64_t, const uint64_t*, size_t, uint64_t*, size_t) { assert(!"no natives on unknown code"); return false; };
     host.memory.read = [](uintptr_t, uint8_t* out, size_t n) { ++reads; std::memset(out, 0xCC, n); return true; };
     host.memory.write = [](uintptr_t, const uint8_t*, size_t) { assert(!"no writes on unknown code"); return false; };
     host.memory.call_win64 = [](uintptr_t, const uint64_t*, size_t, uint64_t*, uint32_t*) { assert(!"no title calls on unknown code"); return false; };
-    assert(entry(&host, &cb) && cb.tick && cb.overlay && bools == 12 && ints == 3 && choices == 3 && actions == 1);
+    assert(entry(&host, &cb) && cb.tick && !cb.overlay && scene && bools == 12 && ints == 3 && choices == 3 && actions == 1);
     for (int f = 0; f < 90; ++f) cb.tick(cb.user, uint32_t(f), 1.0 / 30, f > 10);
     assert(reads == 1);
-    pengvin_overlay_t o{};
-    o.size = sizeof o;
-    o.width = 1920, o.height = 1080;
-    o.circle = [](uintptr_t, float, float, float, float, float, float, float, float) { assert(!"nothing to draw"); };
-    cb.overlay(cb.user, &o);
+    pengvin_pre_upscale_frame_t f{};
+    f.size = sizeof f;
+    scene(0, &f);  // nothing to draw: nothing is touched
     std::puts("pengvin_load_test: ok");
 }

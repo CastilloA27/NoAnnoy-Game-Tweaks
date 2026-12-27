@@ -1,28 +1,22 @@
 # No Raid Cops
 
-A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b) mod that keeps the police out of gang hideout raids. Inside a hideout (an "Illegal Operation") your wanted level stays at 0, so neither the gang's call nor your shooting brings police. Everywhere else the police work as usual.
+No police in gang hideout raids ("Illegal Operations"), for [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b). Included in [NoAnnoy](../noannoy).
 
-- If you arrive with stars, nothing changes until you lose them.
-- The mod keeps holding for 10 seconds after you leave, because reports arrive late. Then it puts the maximum wanted level back.
+- Your wanted level stays at 0 inside a hideout and for 10 seconds after you leave.
+- If you arrive with stars, you keep them until you lose them.
+- Police work as usual everywhere else.
 
 ## Install
 
-In the PengVIn launcher's mod browser, add `https://github.com/ShaneMain/NoAnnoy-Game-Tweaks` under **Sources**, then install the mod and switch it on. Or unpack a release into `no-raid-cops/` in your mods folder.
+In PengVIn's mod browser, add `https://github.com/ShaneMain/NoAnnoy-Game-Tweaks` under **Sources**, then install No Raid Cops and switch it on. Or unpack a release into `no-raid-cops/` in your mods folder.
 
-## Settings
+Settings are in **Pause → PengVIn → Mods → No Raid Cops**. A notification when a raid starts is off by default.
 
-**Pause → PengVIn → Mods → No Raid Cops**
-
-| Setting | Default | |
-| --- | --- | --- |
-| Hideout raids without police | On | The mod itself. |
-| Notification | Off | A toast when a raid starts and the police are held off. |
-
-There are no hotkeys. The log is `.pengvin/logs/no-raid-cops.log` in your mods folder. Written for title build 1.0.2.1, single player.
+For title build 1.0.2.1, single player.
 
 ## Build
 
-`cargo build --release --locked` with Rust 1.88 or newer and a C++ compiler. `cargo test --release --locked` runs the offline tests; `../package.sh no-raid-cops` makes the release archive.
+Needs Rust 1.88 or newer and a C++ compiler. Run `cargo build --release --locked`, and `cargo test --release --locked` for the tests.
 
 ## Licence
 

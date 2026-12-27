@@ -1,21 +1,38 @@
 # NoAnnoy
 
-One [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b) mod that takes small annoyances out of the game. Every part has its own switches, all on one page: Pause > PengVIn > Mods > NoAnnoy.
-
-![In game with NoAnnoy](images/screenshot.jpg)
+A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b) mod that removes small annoyances. Each part can be switched off in **Pause → PengVIn → Mods → NoAnnoy**.
 
 ![A bag and a pistol on the ground, outlined, with a light sweeping over them](images/highlights.gif)
 
-- **Highlights:** nearby loot, doors and usable things stand out without Focus. A light sweeps over them and an outline follows their shape, coloured by kind: cash green, drugs purple, valuables orange, weapons red. Pick another style or colour if you like. Outlines need an upscaler switched on.
-- **Focus:** no slow motion or time limit outside fights, except while you aim or drive. You can sprint in it, the screen doesn't go grey, music plays on, holding L3 + R3 uses it, and it drains only in combat.
-- **Radio:** the station carries on between your car and your headphones. Headphones stay on in cars, and go back on when a building or an outfit takes them off.
-- **Food:** food and drink buffs always on, and no hunger.
-- **Raids:** no police during gang hideout raids.
+![In game with NoAnnoy](images/screenshot.jpg)
 
-It replaces No Raid Cops, Well Fed, Leonida Senses and Seamless Radio: switch those off if you have them.
+**Highlights**
+- Loot, doors and usable things are outlined without Focus.
+- Cash is green, drugs purple, valuables orange, weapons red. You can change the style and colour.
+- Outlines need an upscaler switched on. Without one you get a light sweep.
 
-Made for title build 1.0.2.1, single player.
+**Focus**
+- No slow motion or time limit outside fights. Aiming and driving still slow time.
+- You can sprint, the screen doesn't turn grey, and music keeps playing.
+- Hold L3 + R3 to use it, let go to stop.
+- It only drains in combat.
+
+**Radio**
+- Your station carries on between car and headphones.
+- Headphones stay on in cars, and go back on after a building or outfit change takes them off.
+
+**Food:** buffs always on, no hunger.
+
+**Raids:** no police in gang hideout raids.
+
+If you have No Raid Cops or Well Fed, switch them off: they are included.
+
+For title build 1.0.2.1, single player.
+
+## Known issue
+
+Outlines on some guns miss attachments such as the magazine.
 
 ## Licence
 
-[MIT](LICENSE). Bundled code is listed in [THIRD-PARTY.txt](THIRD-PARTY.txt).
+[MIT](LICENSE). Bundled code: [THIRD-PARTY.txt](THIRD-PARTY.txt).

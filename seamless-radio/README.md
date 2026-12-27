@@ -1,20 +1,17 @@
 # Seamless Radio
 
-A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b) mod that keeps your music going when you get in and out of a car.
+Keeps your music going when you get in or out of a car, for [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b). Part of [NoAnnoy](../noannoy).
 
-- **Getting in:** the car's radio takes over the station your earbuds were playing, tuned while you are still opening the door. The headphones play on until the engine runs, so there is no gap.
-- **Getting out:** your earbuds take over the car's station.
-- Cars and earbuds share the game's broadcast, so the song goes on where it was.
-- **Headphones stay on:** your character no longer takes them off in cars.
-- **Put headphones back on:** taken off by a building, a change of clothes, a vehicle, a loaded save or a cutscene, they go back on outside, on foot. Taken off by you, they stay off; if the mod gets that wrong, take them off again within 20 seconds.
-- **Keep earbuds in** (off by default): your earbuds stay in and keep playing in cars, and the car's radio stays off.
+- **Getting in:** the car picks up your headphones' station when the engine starts.
+- **Getting out:** your headphones pick up the car's station.
+- **Headphones stay on** in cars.
+- **Headphones go back on** once you're outside and on foot, if a building, outfit change, vehicle, loaded save or cutscene took them off. If you took them off yourself and they come back, take them off again within 20 seconds.
+- **Keep earbuds in** (off by default): headphones play in the car instead of its radio.
 
-Your character needs earbuds or headphones for the radio on foot, as in the game. If nothing was playing, nothing is switched on, and the story's own use of the radio is left alone.
+You need headphones or earbuds to hear music on foot. If nothing was playing, nothing starts.
 
-Every part has its own switch in Pause > PengVIn > Mods > Seamless Radio.
-
-Made for title build 1.0.2.1, single player.
+Each of these has its own setting. For title build 1.0.2.1, single player.
 
 ## Licence
 
-[MIT](LICENSE). Tuning a radio follows [KeepHeadphones](https://github.com/realdegrees/KeepHeadphones) 1.0.0; that and the bundled PengVIn header are in [THIRD-PARTY.txt](THIRD-PARTY.txt). Native names come from [vi-natives](https://github.com/ragetools/vi-natives).
+[MIT](LICENSE). Radio tuning is based on [KeepHeadphones](https://github.com/realdegrees/KeepHeadphones) 1.0.0. Bundled code: [THIRD-PARTY.txt](THIRD-PARTY.txt). Native names come from [vi-natives](https://github.com/ragetools/vi-natives).

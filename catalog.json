@@ -16,7 +16,7 @@
       "cxx": true,
       "requires": [],
       "hotkeys": "Hold L3 + R3 for Focus (can be switched off). An extra Hold for Focus key can be set; none by default.",
-      "notes": "Made for title build 1.0.2.1, single player. Outlines need an upscaler switched on; without one you get a light sweep. Police stay off for 10 seconds after you leave a hideout. May conflict with other mods that change the radio, headphones, Focus, wanted level or hunger, such as Kerosene and Florinida FR.",
+      "notes": "Replaces No Raid Cops and Well Fed: uninstall those first. Made for title build 1.0.2.1, single player. Outlines need an upscaler switched on; without one you get a light sweep. Police stay off for 10 seconds after you leave a hideout. May conflict with other mods that change the radio, headphones, Focus, wanted level or hunger, such as Kerosene and Florinida FR.",
       "upstream": "https://github.com/ShaneMain/NoAnnoy-Game-Tweaks/tree/main/noannoy",
       "prebuilt": {
         "repo": "ShaneMain/NoAnnoy-Game-Tweaks",

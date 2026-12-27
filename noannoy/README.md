@@ -31,6 +31,8 @@ A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb
 
 **Raids:** no police in gang hideout raids.
 
+Replaces No Raid Cops and Well Fed. If you have either, uninstall it first.
+
 For title build 1.0.2.1, single player.
 
 ## Licence

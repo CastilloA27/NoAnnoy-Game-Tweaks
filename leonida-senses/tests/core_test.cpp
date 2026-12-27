@@ -36,7 +36,7 @@ alignas(16) uint8_t sounds[2][0x70];  // Focus's
 
 struct World {
     int mixStops = 0, mixStarts = 0;
-    bool aiming = false, aimCam = false;
+    bool aiming = false;
     bool playing = true, driving = false, cutscene = false, combat = false, fail = false;
     int attackers = 0;
     uint64_t ped = 7;
@@ -85,7 +85,6 @@ bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t) {
         case 0x7736AFC7CCE82124ull: assert(n == 3 && a[0] == w.ped); break;
         case 0x20D007B80AB8D37Full: case 0x6F9A64F38E2B40A7ull: case 0xAD6886E212DF34E0ull: break;
         case 0xB41E31626C906982ull: assert(n == 1); v = w.aiming; break;
-        case 0x46F61F889670BA90ull: assert(n == 0); v = w.aimCam; break;
         case 0x5729033625EDA6F2ull: v = w.cutscene; break;
         case 0xE2DA35F466854298ull: assert(n == 5 && a[0] == w.ped); v = w.driving; break;
         case 0x9959D871B7A60E03ull: assert(n == 4); v = w.combat; break;
@@ -317,6 +316,7 @@ int main() {
         m.focusButton = false; run(m, .1); assert(w.keepFocus);
         w.sprinting = false; run(m, 1); assert(!w.keepFocus);
         m.sprintButton = true; run(m, .1); assert(w.keepFocus);
+        m.aimButton = true; run(m, .1); assert(!w.keepFocus); m.aimButton = false; run(m, .1);
         m.set.sprint = false; run(m, .1); assert(!w.keepFocus);
         m.set.sprint = true; run(m, .1); assert(w.keepFocus);
         m.set.noTint = false; run(m, 1); assert(w.glow.empty());
@@ -364,17 +364,18 @@ int main() {
         reset();
         Senses m(real());
         run(m, 1);
-        assert(speed(0) == 1 && speed(1) == 1);
+        assert(speed(0) == 0 && speed(1) == 1);  // aiming Focus starts slow
         w.driving = true; run(m, .5); assert(speed(0) == 0 && speed(1) == 0);
         m.set.slowDriving = false; run(m, .5); assert(speed(1) == 1);
-        w.driving = false; run(m, 1); w.aiming = true; run(m, .1); assert(speed(0) == 0 && speed(1) == 0);
-        assert(m.music() == Senses::kTitles); focusActive(0, true); run(m, .1); assert(m.music() == Senses::kFades);
-        m.set.slowMusic = true; run(m, .1); assert(m.music() == Senses::kPlays); m.set.slowMusic = false; focusActive(0, false);
-        w.aiming = false; run(m, .1); assert(speed(1) == 1 && m.music() == Senses::kPlays);
-        m.set.focusMusic = false; run(m, .1); assert(m.music() == Senses::kTitles); m.set.focusMusic = true; run(m, .1);
-        w.aimCam = true; run(m, .1); assert(speed(1) == 0);
-        m.set.slowAiming = false; run(m, .1); assert(speed(1) == 1);
-        m.set.slowAiming = true; w.aimCam = false; w.driving = true; run(m, 1); assert(speed(1) == 1);
+        w.driving = false; focusActive(1, true); w.aiming = true; run(m, 1);  // the title says so for Focus's camera
+        assert(speed(1) == 1 && m.music() == Senses::kPlays);
+        m.set.focusMusic = false; run(m, .1); assert(m.music() == Senses::kTitles); m.set.focusMusic = true;
+        m.aimButton = true; run(m, .1); assert(speed(1) == 0 && m.music() == Senses::kFades);
+        focusActive(1, false); focusActive(0, true); run(m, .1); assert(speed(0) == 0 && m.music() == Senses::kFades);
+        m.set.slowMusic = true; run(m, .1); assert(m.music() == Senses::kPlays); m.set.slowMusic = false;
+        m.set.slowAiming = false; run(m, .1); assert(speed(0) == 1 && speed(1) == 1 && m.music() == Senses::kPlays);
+        m.set.slowAiming = true; m.aimButton = w.aiming = false; focusActive(0, false); run(m, .1); assert(speed(0) == 0 && speed(1) == 1);
+        w.driving = true; run(m, 1); assert(speed(0) == 1 && speed(1) == 1);
         w.combat = true; run(m, .5); assert(speed(1) == 0);  // a fight in a car
         w.combat = w.driving = false; run(m, 4); assert(speed(1) == 1);
         m.set.fullSpeed = false; run(m, .5); assert(speed(0) == 0 && speed(1) == 0);

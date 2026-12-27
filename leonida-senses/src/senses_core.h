@@ -55,6 +55,7 @@ public:
     bool scene = false;  // the front end can draw them into the scene; if not, there is only the sweep
 
     bool sprintButton = false;  // down now, or moving: about to
+    bool aimButton = false;     // the left trigger or the right mouse button is down
     bool focusButton = false;   // any of the title's own Focus buttons is down
 
     static constexpr int kMaxTargets = 48, kMaxObjects = 512, kMaxMarks = 64;

@@ -12,7 +12,6 @@ namespace {
 constexpr uint64_t PLAYER_PED_ID = 0x6471F11FF69D8A77ull;                 // [0] -> Ped
 constexpr uint64_t GET_PLAYER_INDEX = 0x26A8372BB81C7A4Full;              // [0] -> int
 constexpr uint64_t IS_PLAYER_FREE_AIMING = 0xB41E31626C906982ull;         // [1] player -> BOOL
-constexpr uint64_t IS_AIM_CAM_ACTIVE = 0x46F61F889670BA90ull;             // [0] -> BOOL
 constexpr uint64_t IS_PLAYER_PLAYING = 0x93551A734004CA67ull;             // [1] -> BOOL
 constexpr uint64_t IS_PED_DEAD_OR_DYING = 0x7736AFC7CCE82124ull;          // [3] ped, BOOL -> BOOL
 constexpr uint64_t IS_SCREEN_FADED_OUT = 0x20D007B80AB8D37Full;           // [0] -> BOOL
@@ -300,26 +299,27 @@ void Senses::focus(double now, bool chord, bool key) {
     const uint64_t ped[2] = {ped_.a, ped_.b};
     if (active_[1] && (sprintButton || flag(IS_PED_SPRINTING, ped, 2))) sprintAt_ = now;
     if (h_.keepFocus)
-        __atomic_store_n(h_.keepFocus, uint64_t(set.sprint && active_[1] && now - sprintAt_ < .5 && !chord && !key && !focusButton && !driving_ && !cutscene_), __ATOMIC_RELAXED);
+        __atomic_store_n(h_.keepFocus, uint64_t(set.sprint && active_[1] && now - sprintAt_ < .5 && !chord && !key && !focusButton && !aimButton && !driving_ && !cutscene_), __ATOMIC_RELAXED);
 
     // Speed. 0 is the title's own value: no override. Anything else but our 1 belongs to someone else.
-    bool full = set.fullSpeed && !fight_ && !(driving_ && set.slowDriving), aiming = false;
-    if (full && set.slowAiming && !driving_) {
-        const uint64_t player = uint32_t(native(GET_PLAYER_INDEX));
-        aiming = flag(IS_PLAYER_FREE_AIMING, &player, 1) || flag(IS_AIM_CAM_ACTIVE);
-        full = !aiming;
-    }
+    // Aiming in Focus is the other Focus: left at the title's value from the start, so it begins with its slow motion.
+    // The title also calls exploring Focus "aiming", for its camera, so there it takes the button too.
+    const bool full = set.fullSpeed && !fight_ && !(driving_ && set.slowDriving), slowAim = set.slowAiming && !driving_;
+    const uint64_t player = active_[1] && aimButton && slowAim ? uint32_t(native(GET_PLAYER_INDEX)) : 0;
+    const bool aiming = slowAim && (active_[0] || (active_[1] && aimButton && flag(IS_PLAYER_FREE_AIMING, &player, 1)));
+    const bool fast[2] = {full && !slowAim, full && !aiming}, fastNow = full && !aiming;
     const bool on = active_[0] || active_[1];
-    music_ = full ? (set.focusMusic ? kPlays : kTitles) : set.slowMusic ? kPlays : on ? kFades : kTitles;
-    for (uintptr_t a : ability_) {
+    music_ = fastNow ? (set.focusMusic ? kPlays : kTitles) : set.slowMusic ? kPlays : on ? kFades : kTitles;
+    for (int s = 0; s < 2; ++s) {
+        const uintptr_t a = ability_[s];
         float v = 0;
-        const float want = full ? 1.f : 0.f;
+        const float want = fast[s] ? 1.f : 0.f;
         if (!a || !h_.read(a + kSpeedOverride, &v, 4) || v == want || (v != 0.f && v != 1.f)) continue;
         h_.write(a + kSpeedOverride, &want, 4);
     }
-    if ((active_[0] || active_[1]) && loggedSpeed_ != int(full)) {
-        loggedSpeed_ = int(full);
-        say("Leonida Senses: Focus at %s speed (%s)", full ? "full" : "the game's slow", fight_ ? "fight" : driving_ ? "driving" : aiming ? "aiming" : "on foot");
+    if ((active_[0] || active_[1]) && loggedSpeed_ != int(fastNow)) {
+        loggedSpeed_ = int(fastNow);
+        say("Leonida Senses: Focus at %s speed (%s)", fastNow ? "full" : "the game's slow", fight_ ? "fight" : driving_ ? "driving" : aiming ? "aiming" : "on foot");
     }
 
     // Time limit: the countdown is held where it was when Focus started, except where slow motion stays.

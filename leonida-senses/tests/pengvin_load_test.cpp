@@ -68,8 +68,10 @@ int main(int argc, char** argv) {
         pengvin_regs_t c{};
         c.rcx = 5, c.ret = 0x14282FFAC;  // the player's own press ends Focus; anything else is asked to end nothing
         before(0, &c); assert(c.rcx == 5);
-        c.ret = 0x142000000; before(0, &c); assert(c.rcx != 5 && c.rcx);
+        c.ret = 0x142D9F34C; before(0, &c); assert(c.rcx == 5);  // aiming takes over
+        c.ret = 0x142804C1E; before(0, &c); assert(c.rcx != 5 && c.rcx);
         pengvin_regs_t r{};
+        r.ret = 0x142804C1E;
         r.rcx = 1, before(0, &r);
         assert(!(reinterpret_cast<const uint8_t*>(r.rcx)[0xA9] & 2));  // an ability that isn't on
         return true;

@@ -94,9 +94,9 @@ constexpr uint8_t kWalkOnlyHead[] = {0x48, 0x83, 0xEC, 0x58, 0x48, 0x8B, 0x81, 0
 uint64_t g_mayRun = 0;
 uint64_t g_keepFocus = 0, g_refusedFrom = 0;
 alignas(16) uint8_t g_nothing[0x200];
-constexpr uintptr_t kPlayersPress = 0x282FFAC;  // where the title handles the player's own press: that one always ends it
+constexpr uintptr_t kReasons = 0x2804C1E;  // where the title looks for a reason to end it, sprinting among them. All else goes: the player's press, aiming
 void beforeEndFocus(uintptr_t, pengvin_regs_t* r) noexcept {
-    if (r->ret == g_host->title_base + kPlayersPress) return;
+    if (r->ret != g_host->title_base + kReasons) return;
     __atomic_store_n(&g_refusedFrom, r->ret, __ATOMIC_RELAXED);
     r->rcx = reinterpret_cast<uintptr_t>(g_nothing);
 }
@@ -130,11 +130,13 @@ void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
     const auto down = [](uint8_t vk) { return g_host->input.is_key_down && g_host->input.is_key_down(vk); };
     g_mod->sprintButton = down(PENGVIN_VK_SHIFT) || down('W') || down('A') || down('S') || down('D');
     g_mod->focusButton = down(0x14);
+    g_mod->aimButton = down(0x02);
     for (uint32_t slot = 0; slot < 4; ++slot) {
         pengvin_pad_t pad{};
         if (!g_host->input.pad_state(slot, &pad)) continue;
         const bool moving = pad.left_x * pad.left_x + pad.left_y * pad.left_y > .1f;
         g_mod->sprintButton = g_mod->sprintButton || moving || (pad.buttons & (PENGVIN_PAD_A | PENGVIN_PAD_LEFT_THUMB));
+        g_mod->aimButton = g_mod->aimButton || pad.left_trigger > .2f;
         g_mod->focusButton = g_mod->focusButton || (pad.buttons & PENGVIN_PAD_RIGHT_THUMB);
     }
     __atomic_store_n(&g_mayRun, uint64_t(g_mod->set.sprint), __ATOMIC_RELAXED);

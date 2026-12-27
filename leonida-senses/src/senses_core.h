@@ -1,6 +1,7 @@
 // Leonida Senses: a glow on nearby loot, doors and usable things without Focus, and an exploration Focus that
 // runs at full speed, without its time limit, for as long as its buttons are held. Host-agnostic.
 #pragma once
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -48,7 +49,7 @@ public:
     Music music() const { return music_; }  // what is wanted now
     void hush(Music want);                  // on the title's audio thread, every update: makes it so
     explicit Senses(const Host& host) : h_(host) {}
-    Settings set;  // written by the settings callbacks, read on the script thread
+    Settings set;  // written by the settings callbacks and read, both on the script thread
 
     // Every script frame. CHORD: L3 + R3 are both down. KEY: the mod's own hold button is down.
     void tick(double now, bool ready, bool chord, bool key);
@@ -95,7 +96,7 @@ private:
     void say(const char* fmt, ...);
 
     Host h_;
-    int engine_ = -1;  // -1 unchecked, 0 off, 1 verified
+    std::atomic<int> engine_{-1};  // -1 unchecked, 0 off, 1 verified; hush() reads it on the audio thread
     Ped ped_;
     uintptr_t pedAt_ = 0, ability_[2] = {0, 0};
     Vec me_{};

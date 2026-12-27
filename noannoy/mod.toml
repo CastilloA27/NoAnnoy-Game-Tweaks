@@ -3,4 +3,5 @@ version = "1.0.2"
 author = "ShaneMain"
 description = "Small annoyances gone, in one mod: loot highlights, a better Focus, one radio for car and headphones, no hunger, no police in hideout raids."
 library = "libnoannoy.so"
+abi = "1.1"
 enabled = false

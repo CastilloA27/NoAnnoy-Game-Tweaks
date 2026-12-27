@@ -23,7 +23,7 @@ const pengvin_host_api_t* g_host = nullptr;
 radio::Radio* g_mod = nullptr;
 double g_now = 0;
 uint64_t g_keep = 0;  // gate: earbuds in, and playing on in the car, by option or until it takes over
-uint64_t g_worn = 1;  // gate: the option to leave them on. Not whether they are: loading a save in a car takes them off at once
+uint64_t g_worn = 0;  // gate: the option to leave them on. Not whether they are: loading a save in a car takes them off at once
 
 bool callNative(uint64_t id, const uint64_t* args, size_t argc, uint64_t* ret, size_t retc) {
     uint64_t scratch[2];
@@ -52,14 +52,15 @@ void beforeTakeOff(uintptr_t, pengvin_regs_t* r) noexcept {
     if (!r->rdx && !puttingOn()) r->rdx = reinterpret_cast<uintptr_t>(g_noVehicle);
 }
 
-// For the log: who changed what the character wears just before the headphones were gone.
+// Who took the headphones out of what the character wears. Gone without either of these, they went with a whole outfit.
+// Putting one on (+0x2772770) is not hooked: other mods check that code and do without it if it was changed.
 constexpr uint32_t kHeadphones = 0xBCC9A791;  // their tag
 struct Watched { uintptr_t rva; uint8_t head[6]; size_t size; const char* what; };
 constexpr Watched kWatched[] = {{0x27AB6C0, {0x41, 0x56, 0x56, 0x57, 0x55, 0x53}, 6, "taken off"},
-                                {0x1AD8AB0, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55}, 6, "left out of an outfit"},
-                                {0x2772770, {0x55, 0x41, 0x57, 0x41, 0x56}, 5, "outfit put on"}};
+                                {0x1AD8AB0, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55}, 6, "left out of an outfit"}};
 struct Change { uint64_t from, at; };
-Change g_changes[3];
+Change g_changes[2];
+bool g_watching = false;  // both hooked
 const uint64_t g_always = 1;
 uint64_t milliseconds() {
     timespec t;
@@ -67,16 +68,17 @@ uint64_t milliseconds() {
     return uint64_t(t.tv_sec) * 1000 + uint64_t(t.tv_nsec) / 1000000;
 }
 void beforeChange(uintptr_t which, pengvin_regs_t* r) noexcept {
-    if (puttingOn() || (which < 2 && uint32_t(r->rdx) != kHeadphones)) return;
+    if (puttingOn() || uint32_t(r->rdx) != kHeadphones) return;
     __atomic_store_n(&g_changes[which].from, r->ret, __ATOMIC_RELAXED);
     __atomic_store_n(&g_changes[which].at, milliseconds(), __ATOMIC_RELAXED);
 }
 bool reclothed() {
     const auto lately = [](int i) { return __atomic_load_n(&g_changes[i].from, __ATOMIC_RELAXED) && milliseconds() - __atomic_load_n(&g_changes[i].at, __ATOMIC_RELAXED) < 2000; };
-    return lately(2) && !lately(0) && !lately(1);
+    return g_watching && !lately(0) && !lately(1);
 }
 void tellChanges() {
-    for (size_t i = 0; i < 3; ++i) {
+    if (reclothed()) log("Seamless Radio: headphones gone: with a change of clothes");
+    for (size_t i = 0; i < 2; ++i) {
         const uint64_t from = __atomic_load_n(&g_changes[i].from, __ATOMIC_RELAXED), ago = milliseconds() - __atomic_load_n(&g_changes[i].at, __ATOMIC_RELAXED);
         if (!from || ago > 5000) continue;
         char text[128];
@@ -198,6 +200,7 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     const auto& c = host->config;
     c.register_button(c.ctx, utf8("put_on"), utf8("Put headphones on now"), utf8("The last pair your character wore, even if it is gone from the inventory. They go on outside, on foot."), onPutOn, 0);
     addBool("keep_earbuds", "Keep earbuds in", "Your earbuds stay in and keep playing in cars, and the car's radio stays off.", mod.set.keepEars);
+    g_worn = uint64_t(mod.set.stayOn || mod.set.keepEars);  // before the first tick: a save may load in a car
     if (build && !host->hooks.stage_entry(host->hooks.ctx, host->title_base + kHasRadio, kHasRadioHead, sizeof kHasRadioHead,
                                           beforeHasRadio, nullptr, 0, &g_keep))
         log("Seamless Radio: another mod has the title's radio check: \"Keep earbuds in\" won't work");
@@ -206,8 +209,9 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
         log("Seamless Radio: another mod has the way headphones come off: they may when a save loads in a car");
     g_canPut = build && host->hooks.stage_call(host->hooks.ctx, host->title_base + kTakeOut, host->title_base + kTakeOutOf, beforeTakeOut, afterTakeOut, 0, &g_putting, false);
     if (build && !g_canPut) log("Seamless Radio: another mod has the way headphones come off: they aren't put back on");
-    for (size_t i = 0; build && i < 3; ++i)
-        host->hooks.stage_entry(host->hooks.ctx, host->title_base + kWatched[i].rva, kWatched[i].head, kWatched[i].size, beforeChange, nullptr, i, &g_always);
+    g_watching = build;
+    for (size_t i = 0; build && i < 2; ++i)
+        g_watching = host->hooks.stage_entry(host->hooks.ctx, host->title_base + kWatched[i].rva, kWatched[i].head, kWatched[i].size, beforeChange, nullptr, i, &g_always) && g_watching;
     for (uintptr_t site : kAsks)
         if (build && !host->hooks.stage_call(host->hooks.ctx, host->title_base + site, host->title_base + kHasRadio, nullptr, afterAsks, 0, &g_worn, false))
             log("Seamless Radio: another mod has a check for the car's radio: headphones may come off in cars, as usual");

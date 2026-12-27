@@ -49,6 +49,7 @@ private:
     bool armed_ = false, inside_ = false, threadListWarned_ = false, threadListLogged_ = false;
     double nextScan_ = 0, lastInside_ = -1e9, nextMax_ = 0;
     int savedMax_ = -1;  // the last cap that wasn't our 0; 0: it was 0 all along, -1: unknown
+    int owed_ = 0;  // a max wanted level the title refused to take back: tried again every tick
     uint32_t script_ = 0;
 };
 

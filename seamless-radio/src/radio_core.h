@@ -15,7 +15,7 @@ struct Host {
     // The headphones a character (by model) wore last, and whether they should be on; kept between sessions.
     bool (*recall)(uint32_t who, uint64_t* pair, bool* on) = nullptr;
     void (*remember)(uint32_t who, uint64_t pair, bool on) = nullptr;
-    bool (*reclothed)() = nullptr;  // the title just put on a whole outfit, and nothing took out the headphones as such
+    bool (*reclothed)() = nullptr;  // the headphones went with a whole outfit: nothing took them out as such
 };
 
 struct Settings {

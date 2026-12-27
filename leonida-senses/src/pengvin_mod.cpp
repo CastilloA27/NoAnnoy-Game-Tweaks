@@ -1,4 +1,5 @@
 // Leonida Senses for PengVIn: a native mod (ABI v1). Settings: Pause > PengVIn > Mods > Leonida Senses.
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -26,9 +27,13 @@ struct Shared {
     int count = 0;
     double at = 0;
     senses::Mark list[senses::Senses::kMaxMarks];
+    // The settings it draws by, as they were then.
+    uint32_t style = 0, lineColour = 0;
+    bool sweepByKind = false;
+    int brightness = 0, thickness = 1;
 } g_shared;
 double g_drawn = -1e9;  // when the title last gave us a frame to draw into
-bool g_refused = false;
+std::atomic<bool> g_refused{false};
 
 // White, gold, blue, green, red, and for outlines a colour by kind.
 constexpr float kPalette[5][3] = {{1, 1, 1}, {1, .72f, .25f}, {.3f, .65f, 1}, {.35f, .95f, .5f}, {1, .35f, .3f}};
@@ -117,6 +122,19 @@ void onChoice(uintptr_t user, pengvin_config_id_t, uint32_t value) noexcept {
 }
 void onHold(uintptr_t, pengvin_action_id_t) noexcept {}  // polled instead: it is a hold
 
+// The mouse buttons held: is_key_down only knows the keyboard. A host before ABI 1.6 tells of them as they change.
+std::atomic<uint8_t> g_mouse{0};
+bool onMouse(uintptr_t, uint8_t buttons, int32_t, int32_t, int32_t) noexcept {
+    g_mouse.store(buttons, std::memory_order_relaxed);
+    return false;
+}
+bool canAskMouse() {
+    return g_host->size >= offsetof(pengvin_host_api_t, input_more) + sizeof(pengvin_input_more_api_t) && g_host->input_more.mouse_buttons;
+}
+uint32_t mouseButtons() {
+    return canAskMouse() ? g_host->input_more.mouse_buttons(g_host->input_more.ctx) : g_mouse.load(std::memory_order_relaxed);
+}
+
 void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
     g_now += dt;
     bool chord = false;
@@ -130,7 +148,7 @@ void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
     const auto down = [](uint8_t vk) { return g_host->input.is_key_down && g_host->input.is_key_down(vk); };
     g_mod->sprintButton = down(PENGVIN_VK_SHIFT) || down('W') || down('A') || down('S') || down('D');
     g_mod->focusButton = down(0x14);
-    g_mod->aimButton = down(0x02);
+    g_mod->aimButton = mouseButtons() & PENGVIN_MOUSE_RIGHT;
     for (uint32_t slot = 0; slot < 4; ++slot) {
         pengvin_pad_t pad{};
         if (!g_host->input.pad_state(slot, &pad)) continue;
@@ -160,6 +178,9 @@ void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
     std::memcpy(g_shared.list, list, size_t(n) * sizeof *list);
     g_shared.count = n;
     g_shared.at = wallClock();
+    const auto& s = g_mod->set;
+    g_shared.style = s.style, g_shared.lineColour = g_lineColour, g_shared.sweepByKind = s.sweepByKind;
+    g_shared.brightness = s.brightness, g_shared.thickness = g_thickness;
 }
 
 // The viewport the title is drawing: it has one for the frame being made and one for the frame being drawn.
@@ -187,20 +208,23 @@ void onScene(uintptr_t, const pengvin_pre_upscale_frame_t* f) noexcept {
     if (!f || f->size < sizeof *f || g_refused) return;
     static senses::Mark list[senses::Senses::kMaxMarks];
     static outline::Thing things[senses::Senses::kMaxMarks * 2];  // a sweep and an outline each
-    int n = 0;
+    int n = 0, brightness, thickness;
+    uint32_t style, line;
+    bool byKind;
     {
         Lock lock;
         const double now = wallClock();
         g_drawn = now;
         if (now - g_shared.at < .15) n = g_shared.count;  // paused or loading: nothing new, so nothing shown
         std::memcpy(list, g_shared.list, size_t(n) * sizeof *list);
+        style = g_shared.style, line = g_shared.lineColour, byKind = g_shared.sweepByKind;
+        brightness = g_shared.brightness, thickness = g_shared.thickness;
     }
     outline::View view;
     if (!n || !readView(view)) return;
     static constexpr float kColour[senses::kKinds][3] = {{1, 1, 1}, {.2f, .9f, .3f}, {.55f, .25f, 1}, {1, .65f, .15f}, {1, .15f, .1f}};
-    const uint32_t style = g_mod->set.style;
     const uint32_t flags = style == senses::kTint ? uint32_t(outline::kTint) : style == senses::kOutlineTint ? outline::kOutline | outline::kTint : uint32_t(outline::kOutline);
-    const bool sweeps = g_mod->set.sweepByKind && (style == senses::kSweep || style == senses::kSweepOutline);
+    const bool sweeps = byKind && (style == senses::kSweep || style == senses::kSweepOutline);
     const float phase = float(std::fmod(wallClock(), 2.2) / 2.2 * 1.8 - .3);  // across in 1.2 s, then a pause
     int count = 0;
     for (int i = 0; i < n; ++i) {
@@ -211,18 +235,18 @@ void onScene(uintptr_t, const pengvin_pre_upscale_frame_t* f) noexcept {
         std::memcpy(t.lo, m.lo, sizeof t.lo);
         std::memcpy(t.hi, m.hi, sizeof t.hi);
         std::memcpy(t.grow, m.grow, sizeof t.grow);
-        std::memcpy(t.colour, m.dot || g_lineColour > 4 ? kColour[m.kind] : kPalette[g_lineColour], sizeof t.colour);
+        std::memcpy(t.colour, m.dot || line > 4 ? kColour[m.kind] : kPalette[line], sizeof t.colour);
         t.strength = m.alpha;
         t.flags = m.dot ? uint32_t(outline::kDot) : flags;
         if (!sweeps || m.dot) continue;
         outline::Thing& s = style == senses::kSweep ? t : things[count++];
         s = t;
         std::memcpy(s.colour, kColour[m.kind], sizeof s.colour);
-        s.strength = m.alpha * float(g_mod->set.brightness) / 100;
+        s.strength = m.alpha * float(brightness) / 100;
         s.flags = outline::kSweep;
         s.phase = phase;
     }
-    const bool ok = outline::draw(*f, view, things, count, float(g_thickness));
+    const bool ok = outline::draw(*f, view, things, count, float(thickness));
     static bool said = false;
     if (!said || !ok) {
         said = true;
@@ -231,10 +255,7 @@ void onScene(uintptr_t, const pengvin_pre_upscale_frame_t* f) noexcept {
         if (!ok) std::snprintf(text, sizeof text, "Leonida Senses: no outlines, only the light sweep: %s", outline::problem());
         log(text);
     }
-    if (!ok) {
-        Lock lock;
-        g_refused = true;
-    }
+    if (!ok) g_refused = true;
 }
 
 void addBool(const char* key, const char* label, const char* text, bool& value) {
@@ -321,6 +342,7 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     g_hold = host->actions.register_action(host->actions.ctx, &hold);
 
     callbacks->tick = onTick;
+    if (!canAskMouse()) callbacks->on_mouse = onMouse;
     if (build && !host->world.register_pre_upscale(host->world.ctx, onScene, 0)) log("Leonida Senses: no way into the scene: only the light sweep");
     log(build ? "Leonida Senses " MOD_VERSION " loaded (game build 1.0.2.1)"
               : "Leonida Senses " MOD_VERSION " loaded, but this isn't game build 1.0.2.1: it stays off");

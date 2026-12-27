@@ -11,7 +11,7 @@ struct World {
     bool ped = true, playing = true, inCompound = false, threadsReadable = true, namesReadable = true;
     std::vector<uint32_t> threads = {0x11111111u};
     int wanted = 0, maxWanted = 5;
-    bool ignoreWanted = false, capUnreadable = false;
+    bool ignoreWanted = false, capUnreadable = false, refuses = false;
     int clears = 0, iter = 0;
 } w;
 
@@ -24,7 +24,7 @@ bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t rc) {
         case 0xF6740262543ACD06ull: assert(n == 2 && a[0] == 7); put(uint32_t(w.wanted)); break;
         case 0x6D738559B1B46693ull: assert(n == 2); w.wanted = 0; ++w.clears; break;
         case 0x1D4867B52FB3052Eull: if (w.capUnreadable) return false; put(uint32_t(w.maxWanted)); break;
-        case 0x11DC91E6D75B42D3ull: assert(n == 1); w.maxWanted = int(a[0]); break;
+        case 0x11DC91E6D75B42D3ull: assert(n == 1); if (w.refuses) return false; w.maxWanted = int(a[0]); break;
         case 0xC6E004E4798B2EC7ull: assert(n == 3 && a[0] == 7); w.ignoreWanted = a[2] != 0; break;
         case 0x9F09554B2B2A8CCDull: put(w.inCompound); break;
         case 0x232797B2C6C7D147ull: w.iter = 0; break;
@@ -161,6 +161,16 @@ int main() {
     run(0.1);
     assert(!g.armed());
 
+    {   // the title refuses the restore: tried until it takes it, also when switched off
+        w = {}; w.threads = {kJunkyard}; w.inCompound = true;
+        nrc::RaidGuard r({call, log, notify});
+        for (int i = 0; i < 90; ++i) r.tick(i / 30.);
+        assert(r.armed() && w.maxWanted == 0);
+        w.refuses = true; w.inCompound = false;
+        for (int i = 90; i < 1200; ++i) r.tick(i / 30.);
+        assert(!r.armed() && w.maxWanted == 0);
+        w.refuses = false; r.tick(41); assert(w.maxWanted == 5);
+    }
     std::printf("core_test: all checks passed\n");
     return 0;
 }

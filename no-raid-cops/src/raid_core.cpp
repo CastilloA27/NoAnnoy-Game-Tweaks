@@ -116,6 +116,7 @@ void RaidGuard::arm(uint32_t script) {
     armed_ = true;
     script_ = script;
     if (!cap(savedMax_)) savedMax_ = -1;
+    if (owed_) savedMax_ = owed_, owed_ = 0;  // the 0 read is still our own
     nextMax_ = 0;
     const char* name = script > 1 ? compoundName(script) : nullptr;
     if (script > 1)
@@ -157,7 +158,12 @@ void RaidGuard::disarm(Ped p, const char* why) {
         say("No Raid Cops: released (%s); max wanted level was 0 before the raid and stays so", why);
     } else if (!known || now == 0) {
         const uint64_t level = uint64_t(savedMax_ > 0 ? savedMax_ : 5);
-        h_.call(SET_MAX_WANTED_LEVEL, &level, 1, nullptr, 0);
+        if (!h_.call(SET_MAX_WANTED_LEVEL, &level, 1, nullptr, 0)) {
+            if (!owed_) say("No Raid Cops: the max wanted level can't be given back yet (%s): trying again", why);
+            owed_ = int(level);
+            savedMax_ = -1, script_ = 0;
+            return;
+        }
         say("No Raid Cops: released (%s); max wanted level back to %d", why, int(level));
     } else {
         say("No Raid Cops: released (%s); max wanted level left at %d", why, now);
@@ -173,6 +179,14 @@ void RaidGuard::release(const char* why) {
 }
 
 void RaidGuard::tick(double now) {
+    if (owed_ && !armed_) {
+        int level = 0;
+        const uint64_t back = uint64_t(owed_);
+        if ((cap(level) && level != 0) || h_.call(SET_MAX_WANTED_LEVEL, &back, 1, nullptr, 0)) {
+            say("No Raid Cops: max wanted level back to %d", level ? level : owed_);
+            owed_ = 0;
+        }
+    }
     if (!enabled_) {
         if (armed_) release("switched off");
         return;

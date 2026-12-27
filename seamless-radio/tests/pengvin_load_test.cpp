@@ -15,6 +15,8 @@ pengvin_hook_callback_fn hook = nullptr;
 const uint64_t* gate = nullptr;
 }  // namespace
 
+bool off = false;
+
 int main(int argc, char** argv) {
     assert(argc == 2);
     void* lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
@@ -39,11 +41,11 @@ int main(int argc, char** argv) {
         return pengvin_config_id_t(++bools);
     };
     host.config.register_button = [](uintptr_t, pengvin_utf8_t, pengvin_utf8_t, pengvin_utf8_t, pengvin_config_button_fn fn, uintptr_t) { assert(fn); return pengvin_config_id_t(100); };
-    host.config.get_bool = [](uintptr_t, pengvin_config_id_t id) { return id < 5; };
+    host.config.get_bool = [](uintptr_t, pengvin_config_id_t id) { return id < 5 && !off; };
     host.hooks.stage_entry = [](uintptr_t, uintptr_t a, const uint8_t* e, size_t n, pengvin_hook_callback_fn before, pengvin_hook_callback_fn after, uintptr_t, const uint64_t* g) {
-        if (a == host.title_base + 0x27AB6C0 || a == host.title_base + 0x1AD8AB0 || a == host.title_base + 0x2772770) return n >= 5 && before && !after;
+        if (a == host.title_base + 0x27AB6C0 || a == host.title_base + 0x1AD8AB0) return n >= 5 && before && !after;
         if (a == host.title_base + 0x1CF4740) {  // taking the headphones off: never without asking about a radio
-            assert(n == 8 && e[0] == 0x41 && e[7] == 0x53 && before && !after && g && *g == 1);
+            assert(n == 8 && e[0] == 0x41 && e[7] == 0x53 && before && !after && g && *g == !off);  // the option holds before the first tick
             pengvin_regs_t c{};
             c.rcx = 7, before(0, &c);
             assert(c.rcx == 7 && c.rdx && *reinterpret_cast<const uint32_t*>(c.rdx + 0x9C) == 0x1FFFF);
@@ -56,7 +58,7 @@ int main(int argc, char** argv) {
     };
     host.hooks.stage_call = [](uintptr_t, uintptr_t site, uintptr_t target, pengvin_hook_callback_fn before, pengvin_hook_callback_fn after, uintptr_t, const uint64_t* g, bool skip) {
         if (site == host.title_base + 0x1CF481F) return target == host.title_base + 0x1AD8AB0 && before && after && g && !*g && !skip;  // only while putting them on
-        assert((site == host.title_base + 0x4C0C374 || site == host.title_base + 0x1CF475A) && target == host.title_base + 0x5123680 && !before && after && g && *g == 1 && !skip);
+        assert((site == host.title_base + 0x4C0C374 || site == host.title_base + 0x1CF475A) && target == host.title_base + 0x5123680 && !before && after && g && *g == !off && !skip);
         asks = after, ++calls;
         return true;
     };
@@ -72,5 +74,7 @@ int main(int argc, char** argv) {
     r.rcx = mine, hook(0, &r), assert(r.rcx == 0);          // the player's vehicle: "no vehicle, no radio"
     r.rcx = mine + 8, hook(0, &r), assert(r.rcx == mine + 8);  // anyone else's: untouched
     r.rax = 0xFF01, asks(0, &r), assert(r.rax == 0xFF00);
+    off = true; bools = hooks = calls = 0;
+    assert(entry(&host, &cb) && hooks == 1 && calls == 2);  // all options off: every gate is shut
     std::puts("pengvin_load_test: ok");
 }

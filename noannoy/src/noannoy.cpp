@@ -100,6 +100,13 @@ void onTick(uintptr_t, uint32_t frame, double dt, bool ready) noexcept {
         if (p.tick) p.tick(p.user, frame, dt, ready);
 }
 
+bool onMouse(uintptr_t, uint8_t buttons, int32_t dx, int32_t dy, int32_t wheel) noexcept {
+    bool taken = false;
+    for (const auto& p : g_parts)
+        if (p.on_mouse) taken = p.on_mouse(p.user, buttons, dx, dy, wheel) || taken;
+    return taken;
+}
+
 }  // namespace
 
 // Called by the exported pengvin_mod_entry (lib.rs).
@@ -123,5 +130,7 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
         if (!g_part->entry(&g_host, &g_parts[i])) return false;
     }
     callbacks->tick = onTick;
+    for (const auto& p : g_parts)
+        if (p.on_mouse) callbacks->on_mouse = onMouse;
     return true;
 }

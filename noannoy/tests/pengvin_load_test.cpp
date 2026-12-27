@@ -60,7 +60,8 @@ int main(int argc, char** argv) {
     host.memory.read = [](uintptr_t, uint8_t* out, size_t n) { for (size_t i = 0; i < n; ++i) out[i] = 0xCC; return true; };
     host.memory.write = [](uintptr_t, const uint8_t*, size_t) { assert(!"no writes on unknown code"); return false; };
     host.memory.call_win64 = [](uintptr_t, const uint64_t*, size_t, uint64_t*, uint32_t*) { assert(!"no title calls on unknown code"); return false; };
-    assert(entry(&host, &cb) && cb.tick && !cb.overlay);
+    assert(entry(&host, &cb) && cb.tick && !cb.overlay && cb.on_mouse && !cb.on_mouse(cb.user, PENGVIN_MOUSE_RIGHT, 0, 0, 0));
+    assert(!hooks.count(std::to_string(host.title_base + 0x2772770)));  // other mods check that code
     for (const char* k : {"style", "full_speed", "radio_stay_on", "radio_put_on", "radio_on_exit", "food_buffs", "food_keep_focus", "raids_enabled"}) assert(keys.count(k));
     for (const auto& [k, v] : defaults) std::printf("default %s = %ld\n", k.c_str(), v);
     assert(headings == 8 && keys.size() == 45);

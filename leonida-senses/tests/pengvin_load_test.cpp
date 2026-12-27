@@ -14,6 +14,8 @@ pengvin_pre_upscale_hook_fn scene = nullptr;
 void logFn(uintptr_t, pengvin_log_level_t, pengvin_utf8_t m) { std::printf("log: %.*s\n", int(m.len), reinterpret_cast<const char*>(m.data)); }
 }  // namespace
 
+int mouseAsked = 0;
+
 int main(int argc, char** argv) {
     assert(argc == 2);
     void* lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
@@ -82,6 +84,7 @@ int main(int argc, char** argv) {
         before(0, &c); assert(c.rcx == 0);  // not in Focus at full speed: as the title has it
         return true;
     };
+    host.input_more.mouse_buttons = [](uintptr_t) { ++mouseAsked; return uint32_t(PENGVIN_MOUSE_RIGHT); };
     host.input.is_key_down = [](uint8_t) { return false; };
     host.world.register_pre_upscale = [](uintptr_t, pengvin_pre_upscale_hook_fn fn, uintptr_t) { scene = fn; return uint64_t(1); };
     host.natives.invoke = [](uint64_t, const uint64_t*, size_t, uint64_t*, size_t) { assert(!"no natives on unknown code"); return false; };
@@ -94,5 +97,6 @@ int main(int argc, char** argv) {
     pengvin_pre_upscale_frame_t f{};
     f.size = sizeof f;
     scene(0, &f);  // nothing to draw: nothing is touched
+    assert(mouseAsked == 90 && !cb.on_mouse);  // the right mouse button, asked for on every tick
     std::puts("pengvin_load_test: ok");
 }

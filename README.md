@@ -31,7 +31,7 @@ For title build 1.0.2.1, single player.
 
 ## Build
 
-Needs Rust 1.88 or newer and a C++ compiler. In a mod's folder:
+Needs Rust 1.88 or newer, a C++ compiler and the Vulkan headers (`vulkan-headers`, or `libvulkan-dev` on Debian and Ubuntu). In a mod's folder:
 
 ```
 cargo build --release --locked

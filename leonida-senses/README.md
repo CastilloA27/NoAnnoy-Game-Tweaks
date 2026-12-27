@@ -8,7 +8,7 @@ A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb
 
 - no slow motion (while driving it stays, unless you switch that off)
 - no 30-second limit
-- sprinting doesn't end it
+- you can run and sprint in it, and it stays on
 - no grey screen; Focus's glow stays
 - hold L3 + R3 and Focus ends when you let go; a quick press switches it on or off as usual
 

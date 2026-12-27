@@ -34,7 +34,7 @@ constexpr uintptr_t kPlayerPed = 0xAB56E38, kPlayerVehicle = 0xAB760C8, kManager
 constexpr uintptr_t kStations = 0x40, kStationCount = 0x840;                       // of the manager
 constexpr uintptr_t kEmitterStation = 0x1C0, kEmitterOn = 0x3D7;                   // of an emitter
 constexpr uintptr_t kStationSettings = 0x360, kSettingsHash = 0x08;
-constexpr uint32_t kRadioOff = 0x077E9145u, kNoStation = 0x48548C26u;
+constexpr uint32_t kRadioOff = 0x077E9145u;  // 0x48548C26 is On Demand, a station like the others
 constexpr int kSource = 8;  // the player's own choice, as the radio wheel's
 
 struct Retune { uint64_t station; int32_t slot; uint32_t flags; int32_t source; uint8_t first, second, pad[2]; };
@@ -106,7 +106,7 @@ Radio::Set Radio::look(uintptr_t entity) {
     s.on = on != 0;
     if (station && h_.read(uintptr_t(station) + kStationSettings, &settings, 8) && settings)
         h_.read(uintptr_t(settings) + kSettingsHash, &s.hash, 4);
-    if (s.hash && s.hash != kRadioOff && s.hash != kNoStation && shared(uintptr_t(station))) s.station = uintptr_t(station);
+    if (s.hash && s.hash != kRadioOff && shared(uintptr_t(station))) s.station = uintptr_t(station);
     return s;
 }
 

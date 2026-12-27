@@ -86,6 +86,11 @@ void onInt(uintptr_t user, pengvin_config_id_t, int64_t value) noexcept { *reint
 // Ending exploring Focus. With an ability that isn't on, the title has nothing to end.
 constexpr uintptr_t kEndFocus = 0x27FB790;
 constexpr uint8_t kEndFocusHead[] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20};  // whole instructions
+// While exploring Focus is on, the title caps the player at 1.25 every frame: 1 is a walk, 2 a run, 3 a sprint. It asks the
+// ability for its ped first, and one without a ped has nothing to cap.
+constexpr uintptr_t kWalkOnly = 0x27FD3E0;
+constexpr uint8_t kWalkOnlyHead[] = {0x48, 0x83, 0xEC, 0x58, 0x48, 0x8B, 0x81, 0x08, 0x01, 0x00, 0x00};
+uint64_t g_mayRun = 0;
 uint64_t g_keepFocus = 0, g_refusedFrom = 0;
 alignas(16) uint8_t g_nothing[0x200];
 constexpr uintptr_t kPlayersPress = 0x282FFAC;  // where the title handles the player's own press: that one always ends it
@@ -94,6 +99,7 @@ void beforeEndFocus(uintptr_t, pengvin_regs_t* r) noexcept {
     __atomic_store_n(&g_refusedFrom, r->ret, __ATOMIC_RELAXED);
     r->rcx = reinterpret_cast<uintptr_t>(g_nothing);
 }
+void beforeWalkOnly(uintptr_t, pengvin_regs_t* r) noexcept { r->rcx = reinterpret_cast<uintptr_t>(g_nothing); }
 void onChoice(uintptr_t user, pengvin_config_id_t, uint32_t value) noexcept {
     *reinterpret_cast<uint32_t*>(user) = value;
     std::memcpy(g_mod->set.sweep, kPalette[g_sweepColour < 5 ? g_sweepColour : 1], sizeof g_mod->set.sweep);
@@ -120,6 +126,7 @@ void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
         g_mod->sprintButton = g_mod->sprintButton || moving || (pad.buttons & (PENGVIN_PAD_A | PENGVIN_PAD_LEFT_THUMB));
         g_mod->focusButton = g_mod->focusButton || (pad.buttons & PENGVIN_PAD_RIGHT_THUMB);
     }
+    __atomic_store_n(&g_mayRun, uint64_t(g_mod->set.sprint), __ATOMIC_RELAXED);
     static bool told = false;
     if (const uint64_t from = __atomic_load_n(&g_refusedFrom, __ATOMIC_RELAXED); from && !told) {
         told = true;
@@ -237,6 +244,8 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     static senses::Senses mod({callNative, readTitle, writeTitle, callTitle, queryObjects, build ? host->title_base : 0, log, &g_keepFocus});
     if (build && !host->hooks.stage_entry(host->hooks.ctx, host->title_base + kEndFocus, kEndFocusHead, sizeof kEndFocusHead, beforeEndFocus, nullptr, 0, &g_keepFocus))
         log("Leonida Senses: another mod has the end of Focus: sprinting ends it, as usual");
+    if (build && !host->hooks.stage_entry(host->hooks.ctx, host->title_base + kWalkOnly, kWalkOnlyHead, sizeof kWalkOnlyHead, beforeWalkOnly, nullptr, 0, &g_mayRun))
+        log("Leonida Senses: another mod has Focus's walking speed: no running in Focus, as usual");
     g_mod = &mod;
     senses::Settings& s = mod.set;
 
@@ -268,7 +277,7 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     addBool("slow_driving", "Slow motion when driving", "Focus still slows time while you drive.", s.slowDriving);
     addBool("no_limit", "No Focus time limit", "Focus stays on until you end it, instead of 30 seconds. Fights, and driving in slow motion, keep the limit.", s.noLimit);
     addBool("hold", "Hold L3 + R3 for Focus", "Hold both sticks in and Focus ends when you let go. A quick press still switches it on or off.", s.hold);
-    addBool("sprint", "Sprint in Focus", "Sprinting no longer ends Focus.", s.sprint);
+    addBool("sprint", "Sprint in Focus", "You can run and sprint in Focus, and it stays on.", s.sprint);
     addBool("no_tint", "No grey screen in Focus", "The picture keeps its colours. Focus's own glow stays, and so do your highlights.", s.noTint);
 
     pengvin_action_desc_t hold{};

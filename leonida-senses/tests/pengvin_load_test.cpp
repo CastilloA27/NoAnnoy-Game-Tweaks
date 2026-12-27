@@ -56,6 +56,14 @@ int main(int argc, char** argv) {
     host.actions_ext.is_down = [](uintptr_t, pengvin_action_id_t) { return false; };
     host.input.pad_state = [](uint32_t slot, pengvin_pad_t* p) { p->buttons = PENGVIN_PAD_ALL_BUTTONS; return slot == 0; };
     host.hooks.stage_entry = [](uintptr_t, uintptr_t a, const uint8_t* e, size_t n, pengvin_hook_callback_fn before, pengvin_hook_callback_fn after, uintptr_t, const uint64_t* g) {
+        if (a == 0x1427FD3E0) {  // the walking speed: asked of an ability without a ped
+            const uint8_t head[11] = {0x48, 0x83, 0xEC, 0x58, 0x48, 0x8B, 0x81, 0x08, 0x01, 0x00, 0x00};
+            assert(n == 11 && !std::memcmp(e, head, 11) && before && !after && g && !*g);
+            pengvin_regs_t c{};
+            before(0, &c);
+            assert(c.rcx && !*reinterpret_cast<const uint64_t*>(c.rcx + 0x108));
+            return true;
+        }
         assert(a == 0x1427FB790 && n == 7 && e[0] == 0x56 && e[3] == 0x48 && e[6] == 0x20 && before && !after && g && !*g);
         pengvin_regs_t c{};
         c.rcx = 5, c.ret = 0x14282FFAC;  // the player's own press ends Focus; anything else is asked to end nothing

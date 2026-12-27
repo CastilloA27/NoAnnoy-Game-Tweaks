@@ -18,7 +18,7 @@ uint64_t addr(const void* p) { return reinterpret_cast<uintptr_t>(p); }
 
 alignas(16) uint8_t manager[0x900], stations[4][0x400], settings[4][0x10], emitters[2][0x400];  // emitters: ears, car
 uint8_t ped[0xC0], car[0xC0];
-constexpr uint32_t kHash[4] = {0xF3992334, 0x5869FB39, 0x48548C26, 0x077E9145};  // two real ones, none, off
+constexpr uint32_t kHash[4] = {0xF3992334, 0x5869FB39, 0x48548C26, 0x077E9145};  // two radio stations, On Demand, off
 enum { EARS, CAR };
 
 struct World {
@@ -176,6 +176,17 @@ int main() {
         assert(on(CAR));
         run(r, 4); on(CAR) = 0; run(r, 2);  // later it is the player's doing
         assert(!on(CAR));
+    }
+    {   // On Demand goes along like any station; the radio's off position doesn't
+        reset(); tune(EARS, 2);
+        Radio r(host());
+        run(r, 1); w.usingCar = true; run(r, .8); assert(tuned(CAR) == 2);
+        w.seated = true; run(r, .1); assert(on(CAR));
+        on(EARS) = 0; tune(EARS, 1); run(r, 5); w.seated = false; run(r, .1); w.usingCar = false; run(r, .3);
+        assert(tuned(EARS) == 2 && on(EARS));
+        reset(); tune(EARS, 3);
+        Radio off(host());
+        run(off, 1); w.usingCar = true; run(off, .8); assert(tuned(CAR) == 1);
     }
     {   // no silence on the way in: the headphones play on until the engine runs, however long that takes
         reset(); w.engine = false;

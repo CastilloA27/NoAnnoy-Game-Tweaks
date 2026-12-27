@@ -47,8 +47,9 @@ void afterAsks(uintptr_t, pengvin_regs_t* r) noexcept { r->rax &= ~uint64_t(0xFF
 
 // With no vehicle, one that doesn't exist: the title then asks, and is told there is no radio.
 alignas(16) uint8_t g_noVehicle[0x100];
+bool puttingOn();
 void beforeTakeOff(uintptr_t, pengvin_regs_t* r) noexcept {
-    if (!r->rdx) r->rdx = reinterpret_cast<uintptr_t>(g_noVehicle);
+    if (!r->rdx && !puttingOn()) r->rdx = reinterpret_cast<uintptr_t>(g_noVehicle);
 }
 
 // For the log: who changed what the character wears just before the headphones were gone.
@@ -66,7 +67,7 @@ uint64_t milliseconds() {
     return uint64_t(t.tv_sec) * 1000 + uint64_t(t.tv_nsec) / 1000000;
 }
 void beforeChange(uintptr_t which, pengvin_regs_t* r) noexcept {
-    if (which < 2 && uint32_t(r->rdx) != kHeadphones) return;
+    if (puttingOn() || (which < 2 && uint32_t(r->rdx) != kHeadphones)) return;
     __atomic_store_n(&g_changes[which].from, r->ret, __ATOMIC_RELAXED);
     __atomic_store_n(&g_changes[which].at, milliseconds(), __ATOMIC_RELAXED);
 }
@@ -78,6 +79,36 @@ void tellChanges() {
         std::snprintf(text, sizeof text, "Seamless Radio: headphones gone: %s %u ms before, by +0x%zX", kWatched[i].what, unsigned(ago), size_t(from - g_host->title_base));
         log(text);
     }
+}
+
+// Putting them on: the title's own way of taking them off copies the outfit, takes them out, and puts it on. With this
+// call of it, the pair goes into the copy instead, and the title does the rest.
+constexpr uintptr_t kTakeOut = 0x1CF481F, kTakeOutOf = 0x1AD8AB0, kAddItem = 0x3EB9560;
+constexpr uint8_t kAddItemHead[] = {0x48, 0x83, 0xEC, 0x28, 0x41, 0x89, 0xC8, 0x31};
+uint64_t g_putting = 0;  // gate
+bool g_canPut = false;
+thread_local uint64_t t_pair = 0;
+thread_local uint32_t t_outfit = 0;
+thread_local bool t_added = false;
+void beforeTakeOut(uintptr_t, pengvin_regs_t* r) noexcept { t_outfit = uint32_t(r->rcx); }
+void afterTakeOut(uintptr_t, pengvin_regs_t* r) noexcept {
+    if (!t_pair) return;
+    using Add = uint8_t(__attribute__((ms_abi)) *)(uint32_t, uint64_t);
+    t_added = reinterpret_cast<Add>(g_host->title_base + kAddItem)(t_outfit, t_pair) != 0;
+    r->rax = (r->rax & ~uint64_t(0xFF)) | t_added;  // "changed": put it on
+}
+bool puttingOn() { return t_pair != 0; }
+bool putOn(uintptr_t ped, uint64_t pair) {
+    uint8_t head[sizeof kAddItemHead];
+    if (!g_canPut || !readTitle(g_host->title_base + kAddItem, head, sizeof head) || std::memcmp(head, kAddItemHead, sizeof head)) return false;
+    const uint64_t a[2] = {ped, 0};
+    uint64_t rax = 0;
+    t_pair = pair, t_added = false;
+    __atomic_store_n(&g_putting, uint64_t(1), __ATOMIC_SEQ_CST);
+    const bool ok = callTitle(g_host->title_base + kTakeOff, a, 2, &rax);
+    __atomic_store_n(&g_putting, uint64_t(0), __ATOMIC_SEQ_CST);
+    t_pair = 0;
+    return ok && t_added;
 }
 
 void onBool(uintptr_t user, pengvin_config_id_t, bool value) noexcept { *reinterpret_cast<bool*>(user) = value; }
@@ -108,11 +139,12 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
         return false;
     g_host = host;
     const bool build = host->title_timestamp == kTitleTimestamp && host->title_image_size == kTitleImageSize;
-    static radio::Radio mod({callNative, readTitle, callTitle, build ? host->title_base : 0, log});
+    static radio::Radio mod({callNative, readTitle, callTitle, build ? host->title_base : 0, log, putOn});
     g_mod = &mod;
     addBool("to_car", "Earbuds to car", "Getting in, the car's radio takes over the station your earbuds were playing.", mod.set.toCar);
     addBool("to_earbuds", "Car to earbuds", "Getting out, your earbuds take over the car's station. Needs earbuds or headphones on your character.", mod.set.toEars);
     addBool("stay_on", "Headphones stay on", "Your character no longer takes headphones off in cars. The car's radio still plays.", mod.set.stayOn);
+    addBool("put_back", "Put headphones back on", "Taken off by a building, a loaded save or a cutscene, they go back on outside.", mod.set.putBack);
     addBool("keep_earbuds", "Keep earbuds in", "Your earbuds stay in and keep playing in cars, and the car's radio stays off.", mod.set.keepEars);
     if (build && !host->hooks.stage_entry(host->hooks.ctx, host->title_base + kHasRadio, kHasRadioHead, sizeof kHasRadioHead,
                                           beforeHasRadio, nullptr, 0, &g_keep))
@@ -120,6 +152,8 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     *reinterpret_cast<uint32_t*>(g_noVehicle + 0x9C) = 0x1FFFF;
     if (build && !host->hooks.stage_entry(host->hooks.ctx, host->title_base + kTakeOff, kTakeOffHead, sizeof kTakeOffHead, beforeTakeOff, nullptr, 0, &g_worn))
         log("Seamless Radio: another mod has the way headphones come off: they may when a save loads in a car");
+    g_canPut = build && host->hooks.stage_call(host->hooks.ctx, host->title_base + kTakeOut, host->title_base + kTakeOutOf, beforeTakeOut, afterTakeOut, 0, &g_putting, false);
+    if (build && !g_canPut) log("Seamless Radio: another mod has the way headphones come off: they aren't put back on");
     for (size_t i = 0; build && i < 3; ++i)
         host->hooks.stage_entry(host->hooks.ctx, host->title_base + kWatched[i].rva, kWatched[i].head, kWatched[i].size, beforeChange, nullptr, i, &g_always);
     for (uintptr_t site : kAsks)

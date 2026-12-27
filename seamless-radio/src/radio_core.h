@@ -11,9 +11,11 @@ struct Host {
     bool (*callWin64)(uintptr_t func, const uint64_t* args, size_t argc, uint64_t* rax);
     uintptr_t titleBase;  // 0: unknown build, everything stays off
     void (*log)(const char* text);
+    bool (*putOn)(uintptr_t ped, uint64_t item) = nullptr;  // adds an item (kit | state << 32) to what the player's ped wears
 };
 
 struct Settings {
+    bool putBack = true;    // headphones lost to a building, a loaded save or a cutscene are put back on
     bool toCar = true, toEars = true;
     bool stayOn = true;     // headphones stay on the character's head in cars (the front end's too)
     bool keepEars = false;  // earbuds stay in, the car's radio stays off (the front end hooks the title for it)
@@ -49,6 +51,8 @@ private:
     bool retune(uintptr_t entity, uintptr_t emitter, uintptr_t station);
     void begin(Handover& h, const Heard& what, double now, const char* where);
     void work(Handover& h, uintptr_t entity, const uint64_t handle[2], bool mayPlay, double now, const char* where);
+    void headphones(double now, bool shown);
+    uint64_t whichPair();
     void onlyOne(uintptr_t carAt, uintptr_t pedAt, double now);
     void forget();
     void say(const char* fmt, ...);
@@ -60,6 +64,10 @@ private:
     bool bridging_ = false;
     bool wearing_ = false, wasUsing_ = false, wasSeated_ = false, wasRunning_ = false;
     uint64_t ped_[2] = {0, 0};
+    uint64_t pair_ = 0;  // the headphones last worn
+    bool worn_ = false, lost_ = false, inside_ = false;
+    int tries_ = 0;
+    double tryAt_ = 0, lookAt_ = 0, insideAt_ = -1e9, startAt_ = -1, tickAt_ = -1e9;
     Heard ears_, car_;
     Heard ride_;            // what the player hears on a ride someone else drives: a skipped one ends without a handover
     bool passenger_ = false, cut_ = false;

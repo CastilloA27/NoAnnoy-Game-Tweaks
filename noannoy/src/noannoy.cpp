@@ -41,7 +41,7 @@ constexpr const char* kLabels[][2] = {
     {"food_keep_focus", "Drains only in combat"},
     {"food_buffs", "Buffs always on"}, {"food_no_hunger", "No hunger"},
     {"radio_to_car", "Headphones to car"}, {"radio_to_earbuds", "Car to headphones"}, {"radio_stay_on", "Headphones stay on in cars"},
-    {"radio_keep_earbuds", "Headphones replace the car radio"},
+    {"radio_put_back", "Put headphones back on"}, {"radio_keep_earbuds", "Headphones replace the car radio"},
     {"raids_enabled", "No police"}, {"raids_notify", "Notify when a raid starts"},
 };
 bool same(pengvin_utf8_t a, const char* b) { return std::strlen(b) == a.len && !std::memcmp(b, a.data, a.len); }

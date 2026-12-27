@@ -21,8 +21,11 @@ uint8_t ped[0xC0], car[0xC0];
 constexpr uint32_t kHash[4] = {0xF3992334, 0x5869FB39, 0x48548C26, 0x077E9145};  // two radio stations, On Demand, off
 enum { EARS, CAR };
 
+constexpr uint64_t kPair = 0x44E21C90ABCD1234ull;
 struct World {
     bool playing = true, cutscene = false, wearing = true, usingCar = false, seated = false, carRadio = true;
+    bool inside = false, untagged = false, refuses = false;
+    int sets = 0, puts = 0;
     bool engine = true, driven = false, faded = false;
     bool routed = false, fail = false, stuck = false;
     int tunes[2] = {0, 0}, ons[2] = {0, 0}, offs = 0;
@@ -47,6 +50,23 @@ bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t) {
         case 0xD33613CFE552CF8Aull: assert(n == 2 && a[0] == 9); v[0] = w.engine; break;
         case 0x31B01D2DA84EFE7Bull: assert(n == 3 && a[2] == 1); { const int e = a[0] == 9 ? CAR : EARS; ++w.ons[e]; if (!w.stuck) on(e) = 1; } break;
         case 0xE762788D92177600ull: assert(n == 3 && (a[0] == 9 || a[0] == 7)); ++w.offs; on(a[0] == 9 ? CAR : EARS) = 0; break;
+        case 0xA89B909E4BE89767ull: assert(n == 2 && a[0] == 7); v[0] = w.inside ? 0x1234 : 0; break;
+        case 0xF3C87E2F9F2FF6B1ull: assert(n == 0); ++w.sets; w.untagged = false; v[0] = 0x780042; break;
+        case 0x8D7FC24751107432ull: assert(n == 1 && a[0] == 0x780042); --w.sets; break;
+        case 0xB50C7619AE6B8700ull: assert(n == 3 && a[0] == 7 && a[2] == 0x780042); v[0] = 1; break;
+        case 0xE046A2B252AF148Full: assert(n == 2 && a[1] == 0xBCC9A791); w.untagged = true; v[0] = w.wearing; break;
+        case 0x279EBA5C6B88DD2Full: {
+            assert(n == 3 && a[2] == 1);
+            alignas(8) static uint8_t array[0x100];
+            const uint64_t shirt = 0x44E21C9018CD978Dull;
+            int count = 0;
+            at<uint64_t>(array, 0x28 + 8 * size_t(count++)) = shirt;
+            if (w.wearing && !w.untagged) at<uint64_t>(array, 0x28 + 8 * size_t(count++)) = kPair;
+            at<uint32_t>(array, 8) = uint32_t(count), at<uint32_t>(array, 0x10) = 8;
+            *reinterpret_cast<uint64_t*>(a[1]) = addr(array);
+            v[0] = 1;
+            break;
+        }
         default: assert(!"unexpected native");
     }
     if (r) r[0] = v[0], r[1] = v[1];
@@ -76,7 +96,13 @@ bool win64(uintptr_t f, const uint64_t* a, size_t n, uint64_t* rax) {
     return true;
 }
 void say(const char* t) { std::printf("  %s\n", t); }
-Host host() { return {call, readMem, win64, addr(img), say}; }
+bool putOn(uintptr_t p, uint64_t item) {
+    assert(p == addr(ped) && item == kPair && !w.inside && !w.usingCar);
+    ++w.puts;
+    if (!w.refuses) w.wearing = true;
+    return !w.refuses;
+}
+Host host() { return {call, readMem, win64, addr(img), say, putOn}; }
 void run(Radio& r, double s, bool ready = true) { for (double e = now + s; now < e; now += 1.0 / 30) r.tick(now, ready); }
 
 void head(uintptr_t rva, std::initializer_list<int> b) { size_t i = 0; for (int v : b) img[rva + i++] = uint8_t(v); }
@@ -206,6 +232,25 @@ int main() {
         if (how < 2) assert(on(EARS) && tuned(EARS) == 0);
         if (how == 2 || how == 3) assert(!on(EARS));
         if (how == 4) assert(tuned(EARS) == 1);
+    }
+    for (int how = 0; how < 8; ++how) {  // headphones taken off: by a building, a load or a cutscene they go back on outside, by the player not
+        reset();
+        Radio r(host());
+        r.set.putBack = how != 6;
+        if (how == 7) w.wearing = false;
+        run(r, how == 1 ? 5 : 60);
+        assert(!w.sets);
+        if (how == 0 || how == 5 || how == 6) w.inside = true, run(r, 5), w.wearing = false, w.refuses = how == 5, run(r, 60);
+        if (how == 1) w.wearing = false;
+        if (how == 2) w.wearing = false;
+        if (how == 3) w.cutscene = true, run(r, 5), w.wearing = false, run(r, 5), w.cutscene = false;
+        if (how == 4) w.inside = true, run(r, 5), w.inside = false, w.usingCar = w.seated = true, w.wearing = false, run(r, 20), assert(!w.puts), w.usingCar = w.seated = false;
+        if (how == 7) w.inside = true, run(r, 5);
+        assert(!w.puts);
+        w.inside = false; run(r, 30);
+        const bool back = how == 0 || how == 1 || how == 3 || how == 4;
+        assert(w.puts == (back ? 1 : how == 5 ? 3 : 0) && w.wearing == back && !w.sets);
+        if (back) w.wearing = false, run(r, 60), assert(w.puts == 1);  // then the player does
     }
     {   // never both: the car's radio on before its engine counts as ready, and earbuds the title forgot are switched off
         reset(); w.engine = false;

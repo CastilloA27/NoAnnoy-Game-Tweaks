@@ -18,6 +18,13 @@ constexpr uint64_t IS_PED_SITTING_IN_ANY_VEHICLE = 0x124601077D955A79ull; // [2]
 constexpr uint64_t GET_IS_VEHICLE_ENGINE_RUNNING = 0xD33613CFE552CF8Aull; // [2] vehicle -> BOOL
 constexpr uint64_t GET_DRIVER_OF_VEHICLE = 0x9C8175D8D69C4A3Eull;         // [2] vehicle -> Ped [2]
 constexpr uint64_t IS_SCREEN_FADED_IN = 0x0430B50DC8065BD9ull;            // [0] -> BOOL
+constexpr uint64_t GET_INTERIOR_FROM_ENTITY = 0xA89B909E4BE89767ull;      // [2] entity -> Interior, 0 outside
+constexpr uint64_t REQUEST_OUTFIT_COLLECTION = 0xF3C87E2F9F2FF6B1ull;     // [0] -> handle, -1: none
+constexpr uint64_t RELEASE_OUTFIT_COLLECTION = 0x8D7FC24751107432ull;     // [1]
+constexpr uint64_t COPY_PED_OUTFIT_TO_COLLECTION = 0xB50C7619AE6B8700ull; // [3] ped, handle -> BOOL
+constexpr uint64_t GET_ELEMENTS_OF_OUTFIT = 0x279EBA5C6B88DD2Full;        // [3] handle, array[3]*, all -> BOOL
+constexpr uint64_t REMOVE_ITEMS_WITH_TAG = 0xE046A2B252AF148Full;         // [2] handle, tag -> BOOL
+constexpr uint32_t kHeadphones = 0xBCC9A791;                              // their tag
 constexpr uint64_t TURN_ENTITY_RADIO_ON = 0x31B01D2DA84EFE7Bull;          // [3] entity, BOOL -> BOOL
 constexpr uint64_t TURN_ENTITY_RADIO_OFF = 0xE762788D92177600ull;         // [3] entity, BOOL -> BOOL
 
@@ -185,6 +192,73 @@ void Radio::work(Handover& h, uintptr_t entity, const uint64_t handle[2], bool m
     }
 }
 
+// The pair worn now: what a copy of the player's outfit loses with the headphones' tag.
+uint64_t Radio::whichPair() {
+    const uint64_t set = uint32_t(native(REQUEST_OUTFIT_COLLECTION));
+    if (uint16_t(set) == 0xFFFF) return 0;
+    uint64_t items[2][128], found = 0;
+    int count[2] = {0, 0};
+    const auto list = [&](int k) {
+        alignas(16) uint64_t out[4] = {0, 0, 0, 0};
+        const uint64_t a[3] = {set, reinterpret_cast<uintptr_t>(out), 1};
+        uint32_t n = 0, size = 0;
+        if (!flag(GET_ELEMENTS_OF_OUTFIT, a, 3) || !out[0] || !h_.read(uintptr_t(out[0]) + 8, &n, 4) || !h_.read(uintptr_t(out[0]) + 0x10, &size, 4) ||
+            size != 8 || n > 128 || !h_.read(uintptr_t(out[0]) + 0x28, items[k], size_t(n) * 8))
+            return false;
+        count[k] = int(n);
+        return true;
+    };
+    const uint64_t copy[3] = {ped_[0], ped_[1], set}, tag[2] = {set, kHeadphones};
+    if (flag(COPY_PED_OUTFIT_TO_COLLECTION, copy, 3) && list(0) && flag(REMOVE_ITEMS_WITH_TAG, tag, 2) && list(1))
+        for (int i = 0; i < count[0] && !found; ++i) {
+            bool kept = false;
+            for (int j = 0; j < count[1]; ++j) kept = kept || items[1][j] == items[0][i];
+            if (!kept) found = items[0][i];
+        }
+    native(RELEASE_OUTFIT_COLLECTION, &set, 1);
+    return found;
+}
+
+// Headphones that a building, a loaded save, a cutscene or a skipped ride took off go back on outside. Taken off
+// outdoors, in play, it was the player.
+void Radio::headphones(double now, bool shown) {
+    if (startAt_ < 0) startAt_ = now;
+    const bool cut = now - tickAt_ > 1;  // the title had the player until now
+    tickAt_ = now;
+    if (now >= lookAt_) {
+        lookAt_ = now + .5;
+        const bool in = native(GET_INTERIOR_FROM_ENTITY, ped_, 2) & 0xFFFFFFFF;
+        if (in && !inside_ && wearing_) pair_ = 0;  // look again at what is worn
+        inside_ = in;
+    }
+    if (inside_) insideAt_ = now;
+    if (wearing_) {
+        if (lost_ && tries_) say("Seamless Radio: headphones are back on");
+        if (!worn_ || (!pair_ && now >= tryAt_)) {
+            if (const uint64_t p = whichPair()) pair_ = p;
+            tryAt_ = now + 5;
+        }
+        worn_ = true, lost_ = false, tries_ = 0;
+        return;
+    }
+    if (worn_) {
+        worn_ = false;
+        lost_ = pair_ && (cut || now - insideAt_ < 5 || now - startAt_ < 30);
+        tries_ = 0, tryAt_ = now + 1.5;
+        if (lost_) say("Seamless Radio: headphones taken off %s", cut ? "while the game had the player" : now - insideAt_ < 5 ? "in a building" : "after loading");
+    }
+    if (!lost_ || !set.putBack || !h_.putOn || inside_ || !shown || wasUsing_ || now < tryAt_) return;
+    if (tries_ == 3) {
+        say("Seamless Radio: the headphones won't go back on: left off");
+        lost_ = false;
+        return;
+    }
+    ++tries_;
+    tryAt_ = now + 4;
+    uint64_t at = 0;
+    if (h_.read(h_.titleBase + kPlayerPed, &at, 8) && at && !h_.putOn(uintptr_t(at), pair_)) say("Seamless Radio: the title didn't put the headphones on (try %d)", tries_);
+}
+
 // In a car the title silences the earbuds when the car's radio takes over, but it didn't see that if they were kept on
 // until then. Of two stations the one chosen last stays, in the car.
 void Radio::onlyOne(uintptr_t carAt, uintptr_t pedAt, double now) {
@@ -214,6 +288,7 @@ void Radio::tick(double now, bool ready) {
     if (ped[0] != ped_[0] || ped[1] != ped_[1]) {
         forget();
         ride_ = {}, passenger_ = cut_ = false, outAt_ = -1;
+        pair_ = 0, worn_ = lost_ = inside_ = false, tries_ = 0, startAt_ = -1;
         ped_[0] = ped[0], ped_[1] = ped[1];
     }
     const uint64_t player = uint32_t(native(GET_PLAYER_INDEX));
@@ -252,6 +327,7 @@ void Radio::tick(double now, bool ready) {
     }
 
     const bool shown = flag(IS_SCREEN_FADED_IN);
+    headphones(now, shown);
     if (seated) {
         uint64_t driver[2] = {0, 0};
         h_.call(GET_DRIVER_OF_VEHICLE, car, 2, driver, 2);

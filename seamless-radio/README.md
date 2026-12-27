@@ -6,6 +6,7 @@ A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb
 - **Getting out:** your earbuds take over the car's station.
 - Cars and earbuds share the game's broadcast, so the song goes on where it was.
 - **Headphones stay on:** your character no longer takes them off in cars.
+- **Put headphones back on:** taken off by a building, a loaded save or a cutscene, they go back on outside. Taken off by you, they stay off.
 - **Keep earbuds in** (off by default): your earbuds stay in and keep playing in cars, and the car's radio stays off.
 
 Your character needs earbuds or headphones for the radio on foot, as in the game. If nothing was playing, nothing is switched on, and the story's own use of the radio is left alone.

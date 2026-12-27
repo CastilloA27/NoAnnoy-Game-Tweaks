@@ -10,7 +10,7 @@ Sleep and weight work as usual. The mod adds no calories, so a character who nev
 
 ## Install
 
-In the PengVIn launcher's mod browser, add this repository under **Sources**, then install the mod and switch it on. Or unpack a release into `wellfed/` in your mods folder.
+In the PengVIn launcher's mod browser, add `https://github.com/ShaneMain/NoAnnoy-Game-Tweaks` under **Sources**, then install the mod and switch it on. Or unpack a release into `wellfed/` in your mods folder.
 
 ## Settings
 
@@ -26,7 +26,7 @@ There are no hotkeys. The log is `.pengvin/logs/wellfed.log` in your mods folder
 
 ## Build
 
-`cargo build --release --locked` with Rust 1.88 or newer and a C++ compiler. `cargo test --release --locked` runs the offline tests; `./package.sh` makes the release archive.
+`cargo build --release --locked` with Rust 1.88 or newer and a C++ compiler. `cargo test --release --locked` runs the offline tests; `../package.sh well-fed` makes the release archive.
 
 ## Licence
 

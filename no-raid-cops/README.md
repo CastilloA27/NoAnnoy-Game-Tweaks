@@ -7,7 +7,7 @@ A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb
 
 ## Install
 
-In the PengVIn launcher's mod browser, add this repository under **Sources**, then install the mod and switch it on. Or unpack a release into `no-raid-cops/` in your mods folder.
+In the PengVIn launcher's mod browser, add `https://github.com/ShaneMain/NoAnnoy-Game-Tweaks` under **Sources**, then install the mod and switch it on. Or unpack a release into `no-raid-cops/` in your mods folder.
 
 ## Settings
 
@@ -22,7 +22,7 @@ There are no hotkeys. The log is `.pengvin/logs/no-raid-cops.log` in your mods f
 
 ## Build
 
-`cargo build --release --locked` with Rust 1.88 or newer and a C++ compiler. `cargo test --release --locked` runs the offline tests; `./package.sh` makes the release archive.
+`cargo build --release --locked` with Rust 1.88 or newer and a C++ compiler. `cargo test --release --locked` runs the offline tests; `../package.sh no-raid-cops` makes the release archive.
 
 ## Licence
 

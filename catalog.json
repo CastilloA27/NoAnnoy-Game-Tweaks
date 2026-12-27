@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "mods": [],
+  "linked": [
+    {
+      "id": "no-raid-cops",
+      "name": "No Raid Cops",
+      "version": "1.1.0",
+      "author": "ShaneMain",
+      "updated": "2026-12-26T17:46:09Z",
+      "category": "Gameplay",
+      "summary": "No police during gang hideout raids.",
+      "description": "Inside a gang hideout (an Illegal Operation) your wanted level stays at 0, so neither the gang's call nor your shooting brings police. Everywhere else the police work as usual, and if you arrive with stars nothing changes until you lose them. An optional notification, off by default, tells you when a raid starts.",
+      "library": "libno_raid_cops.so",
+      "source": "https://github.com/ShaneMain/NoAnnoy-Game-Tweaks/tree/f01822968d97c75ff2862a494ac52eac674c4779/no-raid-cops",
+      "cxx": true,
+      "requires": [],
+      "hotkeys": "",
+      "notes": "Made for title build 1.0.2.1, single player. While you are in a hideout it also overrides other mods that raise the wanted level.",
+      "upstream": "https://github.com/ShaneMain/NoAnnoy-Game-Tweaks/tree/main/no-raid-cops",
+      "prebuilt": {
+        "repo": "ShaneMain/NoAnnoy-Game-Tweaks",
+        "tag": "no-raid-cops-v1.1.0",
+        "asset": "no-raid-cops-1.1.0-linux-x86_64.tar.gz",
+        "sha256": "42ec5a17303c789409191b6a3def8b6efe71ab85c644c7d714ee5ac827b67593",
+        "size": 160890
+      }
+    },
+    {
+      "id": "wellfed",
+      "name": "Well Fed",
+      "version": "1.1.1",
+      "author": "ShaneMain",
+      "updated": "2026-12-26T17:46:09Z",
+      "category": "Gameplay",
+      "summary": "Food and drink buffs always on, and no hunger.",
+      "description": "Keeps the health, stamina and Focus buffs from food and drink on for the whole session, so you don't have to eat and drink after every load, and keeps Jason and Lucia from getting hungry. Each half has its own switch. Sleep and weight work as usual.",
+      "library": "libwellfed.so",
+      "source": "https://github.com/ShaneMain/NoAnnoy-Game-Tweaks/tree/ed3f6b34bdb544284b8536987a73d63ee0f1c00b/well-fed",
+      "cxx": true,
+      "requires": [],
+      "hotkeys": "",
+      "notes": "Made for title build 1.0.2.1, single player; on other builds only the buffs on load and respawn work. Adds no calories, so a character who never eats can still lose weight.",
+      "upstream": "https://github.com/ShaneMain/NoAnnoy-Game-Tweaks/tree/main/well-fed",
+      "prebuilt": {
+        "repo": "ShaneMain/NoAnnoy-Game-Tweaks",
+        "tag": "well-fed-v1.1.1",
+        "asset": "wellfed-1.1.1-linux-x86_64.tar.gz",
+        "sha256": "197edf004a91cde160e7a571453ba62504c8ec258d580dc0ec2d4f115a80b286",
+        "size": 165411
+      }
+    }
+  ]
+}

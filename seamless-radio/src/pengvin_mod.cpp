@@ -1,5 +1,7 @@
 // Seamless Radio for PengVIn: a native mod (ABI v1). Settings: Pause > PengVIn > Mods > Seamless Radio.
 #include <cstddef>
+#include <ctime>
+#include <cstdio>
 #include <cstring>
 
 #include "pengvin_mod.h"
@@ -49,11 +51,42 @@ void beforeTakeOff(uintptr_t, pengvin_regs_t* r) noexcept {
     if (!r->rdx) r->rdx = reinterpret_cast<uintptr_t>(g_noVehicle);
 }
 
+// For the log: who changed what the character wears just before the headphones were gone.
+constexpr uint32_t kHeadphones = 0xBCC9A791;  // their tag
+struct Watched { uintptr_t rva; uint8_t head[6]; size_t size; const char* what; };
+constexpr Watched kWatched[] = {{0x27AB6C0, {0x41, 0x56, 0x56, 0x57, 0x55, 0x53}, 6, "taken off"},
+                                {0x1AD8AB0, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55}, 6, "left out of an outfit"},
+                                {0x2772770, {0x55, 0x41, 0x57, 0x41, 0x56}, 5, "outfit put on"}};
+struct Change { uint64_t from, at; };
+Change g_changes[3];
+const uint64_t g_always = 1;
+uint64_t milliseconds() {
+    timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return uint64_t(t.tv_sec) * 1000 + uint64_t(t.tv_nsec) / 1000000;
+}
+void beforeChange(uintptr_t which, pengvin_regs_t* r) noexcept {
+    if (which < 2 && uint32_t(r->rdx) != kHeadphones) return;
+    __atomic_store_n(&g_changes[which].from, r->ret, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_changes[which].at, milliseconds(), __ATOMIC_RELAXED);
+}
+void tellChanges() {
+    for (size_t i = 0; i < 3; ++i) {
+        const uint64_t from = __atomic_load_n(&g_changes[i].from, __ATOMIC_RELAXED), ago = milliseconds() - __atomic_load_n(&g_changes[i].at, __ATOMIC_RELAXED);
+        if (!from || ago > 5000) continue;
+        char text[128];
+        std::snprintf(text, sizeof text, "Seamless Radio: headphones gone: %s %u ms before, by +0x%zX", kWatched[i].what, unsigned(ago), size_t(from - g_host->title_base));
+        log(text);
+    }
+}
+
 void onBool(uintptr_t user, pengvin_config_id_t, bool value) noexcept { *reinterpret_cast<bool*>(user) = value; }
 
 void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
     g_now += dt;
+    const bool had = g_mod->wearing();
     g_mod->tick(g_now, ready);
+    if (ready && had && !g_mod->wearing()) tellChanges();
     const auto& s = g_mod->set;
     __atomic_store_n(&g_worn, uint64_t(s.stayOn || s.keepEars), __ATOMIC_RELAXED);
     __atomic_store_n(&g_keep, uint64_t(ready && g_mod->wearing() && (s.keepEars || g_mod->bridging())), __ATOMIC_RELAXED);
@@ -87,6 +120,8 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     *reinterpret_cast<uint32_t*>(g_noVehicle + 0x9C) = 0x1FFFF;
     if (build && !host->hooks.stage_entry(host->hooks.ctx, host->title_base + kTakeOff, kTakeOffHead, sizeof kTakeOffHead, beforeTakeOff, nullptr, 0, &g_worn))
         log("Seamless Radio: another mod has the way headphones come off: they may when a save loads in a car");
+    for (size_t i = 0; build && i < 3; ++i)
+        host->hooks.stage_entry(host->hooks.ctx, host->title_base + kWatched[i].rva, kWatched[i].head, kWatched[i].size, beforeChange, nullptr, i, &g_always);
     for (uintptr_t site : kAsks)
         if (build && !host->hooks.stage_call(host->hooks.ctx, host->title_base + site, host->title_base + kHasRadio, nullptr, afterAsks, 0, &g_worn, false))
             log("Seamless Radio: another mod has a check for the car's radio: headphones may come off in cars, as usual");

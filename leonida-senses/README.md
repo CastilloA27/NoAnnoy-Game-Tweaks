@@ -2,7 +2,7 @@
 
 A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b) mod that lets you see what's worth picking up without living in Focus, and makes Focus itself quicker to use.
 
-**Without Focus**, nearby loot, doors and usable things such as cash machines are highlighted: a thin outline, a tint, a sweep of light, or a mix, in the colour you like. Outlines and tints follow the thing's real shape, are hidden by whatever stands in front of it, and stay under the HUD and menus. They need an upscaler switched on; without one you get the light sweep. Loot also gets a small dot and a minimap dot. All of it goes away in fights, cutscenes and vehicles.
+**Without Focus**, nearby loot, doors and usable things such as cash machines are highlighted: a thin outline, a tint, a sweep of light, or a mix, in the colour you like. Outlines and tints follow the thing's real shape, are hidden by whatever stands in front of it, and stay under the HUD and menus. They need an upscaler switched on; without one you get the light sweep. Loot also gets minimap blips, with their own size, colour and number, and a dot on the loot itself if you want one. All of it goes away in fights, cutscenes and vehicles.
 
 **In Focus**, outside fights:
 

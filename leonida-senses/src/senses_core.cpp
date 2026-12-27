@@ -465,14 +465,22 @@ void Senses::dropDot(Target& t) {
 }
 
 void Senses::syncDots() {
-    int dots = 0;
+    const int size = set.blipSize < 20 ? 20 : set.blipSize > 200 ? 200 : set.blipSize;
+    const uint32_t colour = set.blipColour < kKinds ? set.blipColour : 0;
+    const bool changed = size != blipSize_ || colour != blipColour_;
+    blipSize_ = size, blipColour_ = colour;
+    bool want[kMaxTargets];
     for (int i = 0; i < count_; ++i) {
-        if (!set.dots) dropDot(targets_[i]);
-        dots += targets_[i].dot != 0;
+        const Target& t = targets_[i];
+        int nearer = 0;
+        for (int k = 0; k < count_; ++k)
+            nearer += targets_[k].kind != kUsable && (targets_[k].dist < t.dist || (targets_[k].dist == t.dist && k < i));
+        want[i] = set.dots && t.kind != kUsable && nearer < set.blipMost;
+        if (!want[i] || changed) dropDot(targets_[i]);
     }
-    for (int i = 0; set.dots && i < count_ && dots < kMaxDots; ++i) {
+    for (int i = 0; i < count_; ++i) {
         Target& t = targets_[i];
-        if (t.dot || t.kind == kUsable) continue;
+        if (!want[i] || t.dot) continue;
         alignas(16) const float at[4] = {t.pos.x, t.pos.y, t.pos.z, 0};
         uint64_t a[3] = {kDot, 0, 0};
         std::memcpy(a + 1, at, 16);
@@ -481,7 +489,6 @@ void Senses::syncDots() {
         const uint64_t colour[2] = {uint32_t(t.dot), kDotColour[t.kind]}, scale[2] = {uint32_t(t.dot), bits(.6f)};
         h_.call(BLIP_ADD_MODIFIER, colour, 2, nullptr, 0);
         h_.call(SET_BLIP_SCALE, scale, 2, nullptr, 0);
-        ++dots;
     }
 }
 

@@ -225,8 +225,13 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     addBool("drugs", "Show drugs", "Purple.", s.show[senses::kDrugs]);
     addBool("valuables", "Show valuables", "Jewellery, collectibles and the like.", s.show[senses::kValuables]);
     addBool("weapons", "Show weapons", "Weapons lying around, in red. Never the ones people hold.", s.show[senses::kWeapons]);
+    addBool("dots", "Loot on the minimap", "A blip on the minimap for each piece of loot in range.", s.dots);
+    static constexpr const char* kBlipNames[] = {"By kind", "Green", "Pink", "Yellow", "Red"};
+    static_assert(sizeof kBlipNames / sizeof *kBlipNames == senses::kKinds);
+    addInt("blip_size", "Blip size", "In percent.", 20, 200, 10, s.blipSize);
+    addChoice("blip_colour", "Blip colour", "By kind: cash green, drugs pink, valuables yellow, weapons red.", kBlipNames, s.blipColour);
+    addInt("blip_most", "Most blips at once", "The nearest ones are shown.", 1, 40, 1, s.blipMost);
     addBool("markers", "Loot markers", "A small dot on screen over each piece of loot, also through walls.", s.markers);
-    addBool("dots", "Loot on the minimap", "Up to 10 small dots.", s.dots);
     addBool("full_speed", "Focus at full speed", "No slow motion in Focus outside fights. Fights keep it.", s.fullSpeed);
     addBool("slow_driving", "Slow motion when driving", "Focus still slows time while you drive.", s.slowDriving);
     addBool("no_limit", "No Focus time limit", "Focus stays on until you end it, instead of 30 seconds. Fights, and driving in slow motion, keep the limit.", s.noLimit);

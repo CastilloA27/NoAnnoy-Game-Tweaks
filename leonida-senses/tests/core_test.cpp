@@ -185,6 +185,7 @@ int main() {
         w.parents[at<uint32_t>(object(8, 2, 3), 0x9C)] = addr(peds[1]);   // in someone's hand
         w.parents[at<uint32_t>(object(9, 3, 1), 0x9C)] = addr(cars[0]);   // in a car
         w.parents[at<uint32_t>(object(10, 3, 1), 0x9C)] = addr(objects[7]);  // on a table
+        m.set.markers = true;
         run(m, 1);
         assert(w.glow.size() == 6 && std::fabs(colour()[0] - .6f) < .01f && colour()[2] < .2f);
         assert(w.blips.size() == 6);
@@ -255,6 +256,20 @@ int main() {
         m.set.style = kTint; w.driving = true; run(m, 1); assert(m.marks(s, 4) == 0 && w.glow.empty());
         std::memset(o + 0x20, 0, 8);
         w.driving = false; run(m, 1); assert(m.marks(s, 4) == 1 && s[0].dot);  // no model: just the dot
+    }
+    {   // blips: the nearest few, made again when their look changes
+        reset();
+        Senses m(real());
+        for (int i = 1; i <= 6; ++i) object(i, float(i), 1);
+        m.set.blipMost = 3;
+        run(m, 1);
+        assert(w.blips.size() == 3);
+        const int made = w.nextBlip;
+        run(m, 1); assert(w.nextBlip == made);
+        m.set.blipSize = 100; run(m, 1); assert(w.blips.size() == 3 && w.nextBlip == made + 3);
+        m.set.blipColour = 4; run(m, 1); assert(w.blips.size() == 3 && w.nextBlip == made + 6);
+        m.set.blipMost = 40; run(m, 1); assert(w.blips.size() == 6 && w.nextBlip == made + 9);
+        m.set.dots = false; run(m, 1); assert(w.blips.empty());
     }
     {   // every switch off: the game is as it was, in and out of Focus
         reset();

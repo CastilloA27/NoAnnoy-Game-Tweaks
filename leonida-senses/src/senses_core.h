@@ -25,7 +25,9 @@ enum Style : uint32_t { kSweep, kOutline, kTint, kOutlineTint, kSweepOutline, kS
 struct Settings {
     uint32_t style = kSweep;
     float sweep[3] = {1.f, .72f, .25f};
-    bool outlines = true, markers = true, dots = true;
+    bool outlines = true, markers = false, dots = true;  // markers: dots in the world; dots: minimap blips
+    int blipSize = 60, blipMost = 10;  // percent; how many at once, nearest first
+    uint32_t blipColour = 0;           // 0: by kind, else one of the kinds' colours
     bool show[kKinds] = {true, true, true, true, true};
     int range = 20;       // metres
     int brightness = 60;  // percent
@@ -46,7 +48,7 @@ public:
     int marks(Mark* out, int cap) const;  // the last tick's
     bool scene = false;  // the front end can draw them into the scene; if not, there is only the sweep
 
-    static constexpr int kMaxTargets = 48, kMaxObjects = 512, kMaxMarks = 64, kMaxDots = 10;
+    static constexpr int kMaxTargets = 48, kMaxObjects = 512, kMaxMarks = 64;
     static constexpr double kPoll = 0.25, kScan = 0.2, kCombatGrace = 3.0, kAfterFocus = 0.6;
     static constexpr double kHoldTime = 0.35;  // a shorter press is a tap: Focus stays on, as in the game
     static constexpr float kUsableRange = 12.f;
@@ -94,6 +96,8 @@ private:
     int count_ = 0;
     Mark marks_[kMaxMarks];
     int markCount_ = 0;
+    int blipSize_ = 0;
+    uint32_t blipColour_ = 0;  // what the blips now on the map were made with
     unsigned scans_ = 0, faults_ = 0;
     int loggedSpeed_ = -1;
     bool loggedFirst_ = false, loggedLimit_ = false;

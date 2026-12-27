@@ -32,7 +32,7 @@ int main(int argc, char** argv) {
     host.title_image_size = 0x0B06D000u;
     host.log = logFn;
     host.config.register_bool = [](uintptr_t, pengvin_utf8_t key, pengvin_utf8_t label, pengvin_utf8_t text, bool def, pengvin_config_bool_fn fn, uintptr_t user) -> pengvin_config_id_t {
-        assert(def && fn && user && text.len);
+        assert(fn && user && text.len && (def || key.len == 7));  // only "markers" is off
         std::printf("setting %.*s: %.*s\n", int(key.len), reinterpret_cast<const char*>(key.data), int(label.len), reinterpret_cast<const char*>(label.data));
         fn(user, 1, true);
         return pengvin_config_id_t(++bools);
@@ -60,7 +60,7 @@ int main(int argc, char** argv) {
     host.memory.read = [](uintptr_t, uint8_t* out, size_t n) { ++reads; std::memset(out, 0xCC, n); return true; };
     host.memory.write = [](uintptr_t, const uint8_t*, size_t) { assert(!"no writes on unknown code"); return false; };
     host.memory.call_win64 = [](uintptr_t, const uint64_t*, size_t, uint64_t*, uint32_t*) { assert(!"no title calls on unknown code"); return false; };
-    assert(entry(&host, &cb) && cb.tick && !cb.overlay && scene && bools == 12 && ints == 3 && choices == 3 && actions == 1);
+    assert(entry(&host, &cb) && cb.tick && !cb.overlay && scene && bools == 12 && ints == 5 && choices == 4 && actions == 1);
     for (int f = 0; f < 90; ++f) cb.tick(cb.user, uint32_t(f), 1.0 / 30, f > 10);
     assert(reads == 1);
     pengvin_pre_upscale_frame_t f{};

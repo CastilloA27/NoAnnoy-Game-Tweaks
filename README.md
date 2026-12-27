@@ -2,6 +2,10 @@
 
 [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b) mods that take annoyances out of the game. **[NoAnnoy](noannoy) is all of them in one**, with one settings page: that is the one to get.
 
+![A bag and a pistol on the ground, outlined, with a light sweeping over them](noannoy/images/highlights.gif)
+
+![In game with NoAnnoy](noannoy/images/screenshot.jpg)
+
 | Part | What it does |
 | --- | --- |
 | [No Raid Cops](no-raid-cops) | No police during gang hideout raids. Also released on its own. |

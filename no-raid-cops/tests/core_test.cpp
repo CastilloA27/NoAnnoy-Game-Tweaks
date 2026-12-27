@@ -11,7 +11,7 @@ struct World {
     bool ped = true, playing = true, inCompound = false, threadsReadable = true, namesReadable = true;
     std::vector<uint32_t> threads = {0x11111111u};
     int wanted = 0, maxWanted = 5;
-    bool ignoreWanted = false;
+    bool ignoreWanted = false, capUnreadable = false;
     int clears = 0, iter = 0;
 } w;
 
@@ -23,7 +23,7 @@ bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t rc) {
         case 0x93551A734004CA67ull: assert(n == 1); put(w.playing); break;
         case 0xF6740262543ACD06ull: assert(n == 2 && a[0] == 7); put(uint32_t(w.wanted)); break;
         case 0x6D738559B1B46693ull: assert(n == 2); w.wanted = 0; ++w.clears; break;
-        case 0x1D4867B52FB3052Eull: put(uint32_t(w.maxWanted)); break;
+        case 0x1D4867B52FB3052Eull: if (w.capUnreadable) return false; put(uint32_t(w.maxWanted)); break;
         case 0x11DC91E6D75B42D3ull: assert(n == 1); w.maxWanted = int(a[0]); break;
         case 0xC6E004E4798B2EC7ull: assert(n == 3 && a[0] == 7); w.ignoreWanted = a[2] != 0; break;
         case 0x9F09554B2B2A8CCDull: put(w.inCompound); break;
@@ -103,8 +103,28 @@ int main() {
     assert(w.maxWanted == 0);
     g.setEnabled(false);
     run(0.1);
-    assert(!g.armed() && w.maxWanted == 5 && !w.ignoreWanted);
+    assert(!g.armed() && w.maxWanted == 3 && !w.ignoreWanted);  // the mission's cap, not the one before it
+    // The cap was 0 already (another mod's): it stays 0, unless that mod gives it back during the raid.
+    w.maxWanted = 0;
     g.setEnabled(true);
+    run(1);
+    assert(g.armed());
+    g.release("test");
+    assert(w.maxWanted == 0);
+    run(1);
+    assert(g.armed());
+    w.maxWanted = 5;
+    run(1);
+    assert(w.maxWanted == 0);
+    g.release("test");
+    assert(w.maxWanted == 5);
+    // The title doesn't answer: never left at 0.
+    w.capUnreadable = true;
+    run(1);
+    assert(g.armed() && w.maxWanted == 0);
+    g.release("test");
+    assert(w.maxWanted == 5);
+    w.capUnreadable = false;
     run(1);
     assert(g.armed());
     w.maxWanted = 4;  // someone else's cap after our last re-assert

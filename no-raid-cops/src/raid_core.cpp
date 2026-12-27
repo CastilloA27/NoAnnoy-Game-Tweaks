@@ -105,10 +105,17 @@ uint32_t RaidGuard::runningCompound() {
     return 1;
 }
 
+bool RaidGuard::cap(int& level) {
+    uint64_t r = 0;
+    if (!h_.call(GET_MAX_WANTED_LEVEL, nullptr, 0, &r, 1)) return false;
+    level = int(int32_t(r));
+    return true;
+}
+
 void RaidGuard::arm(uint32_t script) {
     armed_ = true;
     script_ = script;
-    savedMax_ = int(int32_t(call1(GET_MAX_WANTED_LEVEL)));
+    if (!cap(savedMax_)) savedMax_ = -1;
     nextMax_ = 0;
     const char* name = script > 1 ? compoundName(script) : nullptr;
     if (script > 1)
@@ -129,6 +136,8 @@ void RaidGuard::hold(Ped p, double now) {
     }
     if (now >= nextMax_) {
         nextMax_ = now + kMaxEvery;
+        int level = 0;
+        if (cap(level) && level > 0) savedMax_ = level;  // someone set another cap meanwhile: that is the one to give back
         const uint64_t zero = 0;
         h_.call(SET_MAX_WANTED_LEVEL, &zero, 1, nullptr, 0);
     }
@@ -142,9 +151,12 @@ void RaidGuard::disarm(Ped p, const char* why) {
         h_.call(SET_WANTED_ACTION_IGNORED, off, 3, nullptr, 0);
     }
     // Only undo our own 0: something that set another cap meanwhile keeps it.
-    const int now = int(int32_t(call1(GET_MAX_WANTED_LEVEL)));
-    if (now == 0) {
-        const uint64_t level = uint64_t(savedMax_ >= 0 ? savedMax_ : 5);
+    int now = 0;
+    const bool known = cap(now);
+    if (known && now == 0 && savedMax_ == 0) {
+        say("No Raid Cops: released (%s); max wanted level was 0 before the raid and stays so", why);
+    } else if (!known || now == 0) {
+        const uint64_t level = uint64_t(savedMax_ > 0 ? savedMax_ : 5);
         h_.call(SET_MAX_WANTED_LEVEL, &level, 1, nullptr, 0);
         say("No Raid Cops: released (%s); max wanted level back to %d", why, int(level));
     } else {

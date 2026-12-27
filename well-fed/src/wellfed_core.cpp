@@ -440,16 +440,17 @@ void WellFed::searchStep(double now) {
     if (searchAt_ < arena_.size) return;
     searching_ = false;
     ++searches_;
-    bool any = false;
+    bool any = false, all = true;
     for (int who = 0; who < 2; ++who) {
-        leads_[who] = ambiguous_[who] ? Lead{} : found_[who];
+        if (!leads_[who].entry && !ambiguous_[who]) leads_[who] = found_[who];  // one already known stays
         any = any || leads_[who].entry;
+        all = all && leads_[who].entry;
     }
-    if (any) {
+    if (any) nextHunger_ = now;
+    if (all) {
         searchPause_ = kSearchRetry;
-        nextHunger_ = now;
     } else {
-        if (searches_ == 1 || searches_ == 5)
+        if (!any && (searches_ == 1 || searches_ == 5))
             say("Well Fed: no meal record found in the story's memory%s (search %u): trying again",
                 ambiguous_[0] || ambiguous_[1] ? ", or more than one" : "", searches_);
         nextSearch_ = now + searchPause_;
@@ -491,14 +492,14 @@ void WellFed::feed(double now) {
     }
     if (!arena_.base) return;
 
-    bool any = false;
+    bool all = true;
     for (int who = 0; who < 2; ++who) {
         uintptr_t owner = 0;
         if (!resolve(who, leads_[who].entry, owner)) {
             leads_[who] = {};
+            all = false;
             continue;
         }
-        any = true;
         Meal m;
         if (!meal(owner, m)) continue;
         const int64_t age = int64_t(m.clock) - m.time;
@@ -518,7 +519,7 @@ void WellFed::feed(double now) {
             say("Well Fed: %s fed (last meal was %.1f game hours ago%s)%s", kLeadName[who], double(age) / 3600,
                 m.hungry ? ", hungry" : "", stuck ? "" : ": the write FAILED");
     }
-    if (!any && now >= nextSearch_) {
+    if (!all && now >= nextSearch_) {
         searching_ = true;
         searchAt_ = 0;
         for (int who = 0; who < 2; ++who) {

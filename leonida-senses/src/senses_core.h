@@ -38,7 +38,8 @@ struct Settings {
 
 
 // Something to draw into the scene: its axes and origin in the world, its box along them. For a DOT only at counts.
-struct Mark { float axes[3][3], at[3], lo[3], hi[3], alpha; Kind kind; bool dot; };
+// GROW: how far parts may stick out of it, as a gun's magazine, barrel and stock do; 0 along its thickness.
+struct Mark { float axes[3][3], at[3], lo[3], hi[3], grow[3], alpha; Kind kind; bool dot; };
 
 class Senses {
 public:

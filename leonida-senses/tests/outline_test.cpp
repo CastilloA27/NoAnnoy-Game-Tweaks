@@ -82,6 +82,13 @@ int main(int argc, char** argv) {
     const float radius = .4f, ground = ball[2] - radius;
     const float pole[2] = {v.at[0] + fwd[0] * 3 + right[0] * .1f, v.at[1] + fwd[1] * 3 + right[1] * .1f};
 
+    const char* mode = argc > 2 ? argv[2] : "";
+    const bool sweep = !std::strcmp(mode, "sweep"), gun = !std::strcmp(mode, "gun");  // a picture of the sweep; a gun on the floor
+    // The gun: its body, and a barrel and a magazine that stick out of it, thinner. It lies flat, in place of the ball.
+    const float turn = .7f, axis[3][3] = {{std::cos(turn), std::sin(turn), 0}, {-std::sin(turn), std::cos(turn), 0}, {0, 0, 1}};
+    const float gunAt[3] = {v.at[0] + fwd[0] * 2.5f, v.at[1] + fwd[1] * 2.5f, ground + .028f};
+    const float parts[3][2][3] = {{{-.3f, -.06f, -.025f}, {.3f, .06f, .025f}}, {{.3f, .02f, -.012f}, {.4f, .05f, .012f}}, {{-.05f, -.13f, -.013f}, {.02f, -.06f, .013f}}};
+
     std::vector<What> what(W * H, kNothing);
     std::vector<float> depth(W * H, 0);
     std::vector<uint16_t> colour(W * H * 4);
@@ -98,7 +105,16 @@ int main(int argc, char** argv) {
             hit((v.at[1] + 9 - v.at[1]) / r[1], kWall);
             const float o[3] = {v.at[0] - ball[0], v.at[1] - ball[1], v.at[2] - ball[2]};
             const float a = dot(r, r), b = dot(o, r), c = dot(o, o) - radius * radius, q = b * b - a * c;
-            if (q > 0) hit((-b - std::sqrt(q)) / a, kBall);
+            if (q > 0 && !gun) hit((-b - std::sqrt(q)) / a, kBall);
+            for (const auto& part : parts) {
+                float in = 0, away = 1e9f;
+                for (int k = 0; gun && k < 3; ++k) {
+                    const float rel[3] = {v.at[0] - gunAt[0], v.at[1] - gunAt[1], v.at[2] - gunAt[2]};
+                    const float from = dot(axis[k], rel), by = dot(axis[k], r), t0 = (part[0][k] - from) / by, t1 = (part[1][k] - from) / by;
+                    in = std::fmax(in, std::fmin(t0, t1)), away = std::fmin(away, std::fmax(t0, t1));
+                }
+                if (gun && in < away) hit(in, kBall);
+            }
             const float po[2] = {v.at[0] - pole[0], v.at[1] - pole[1]};
             const float pa = r[0] * r[0] + r[1] * r[1], pb = po[0] * r[0] + po[1] * r[1], pc = po[0] * po[0] + po[1] * po[1] - .0025f, pq = pb * pb - pa * pc;
             if (pq > 0) hit((-pb - std::sqrt(pq)) / pa, kPole);
@@ -122,13 +138,13 @@ int main(int argc, char** argv) {
     assert(!vkAllocateCommandBuffers(device, &ca, &cmd));
 
     outline::Thing t{};
-    const float turn = .7f;
-    t.axes[0][0] = std::cos(turn), t.axes[0][1] = std::sin(turn), t.axes[1][0] = -std::sin(turn), t.axes[1][1] = std::cos(turn), t.axes[2][2] = 1;
-    std::memcpy(t.at, ball, 12);
+    std::memcpy(t.axes, axis, sizeof axis);
+    std::memcpy(t.at, gun ? gunAt : ball, 12);
     for (int k = 0; k < 3; ++k) t.lo[k] = -radius * 1.01f, t.hi[k] = radius * 1.01f, t.colour[k] = 1;
     t.strength = 1;
     t.flags = outline::kOutline;
-    const bool sweep = argc > 2;  // a picture of the sweep instead
+    for (int k = 0; gun && k < 3; ++k) t.lo[k] = parts[0][0][k] * 1.01f, t.hi[k] = parts[0][1][k] * 1.01f;
+    if (gun) t.grow[0] = .15f, t.grow[1] = .09f;  // only the body's box is known
     if (sweep) t.flags = outline::kSweep, t.phase = .5f, t.colour[0] = .2f, t.colour[2] = .3f;
 
     for (int round = 0; round < 40; ++round) {  // more than there are slots; the last one is checked
@@ -192,5 +208,5 @@ int main(int argc, char** argv) {
         return 0;
     }
     assert(changed > 500 && onPole == 0 && astray == 0 && missed * 50 < edge);
-    std::puts("outline_test: ok");
+    std::printf("outline_test: %sok\n", gun ? "gun " : "");
 }

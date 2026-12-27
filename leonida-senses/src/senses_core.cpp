@@ -527,6 +527,16 @@ void Senses::mark() {
             }
             b.at[0] = e.pos.x, b.at[1] = e.pos.y, b.at[2] = e.pos.z;
             b.alpha = 1 - .5f * t.dist, b.kind = t.kind, b.dot = false;
+            const float size[3] = {b.hi[0] - b.lo[0], b.hi[1] - b.lo[1], b.hi[2] - b.lo[2]};
+            int thin = 0, along = 0;
+            for (int k = 1; k < 3; ++k) {
+                if (size[k] < size[thin]) thin = k;
+                if (size[k] > size[along]) along = k;
+            }
+            for (int k = 0; k < 3; ++k) {
+                const float part = k == along ? .25f : .75f, most = k == along ? .2f : .12f;
+                b.grow[k] = t.kind != kWeapons || k == thin || thin == along ? 0 : size[k] * part < most ? size[k] * part : most;
+            }
             if (ok) ++markCount_;
         }
         if (!set.markers || t.kind == kUsable || markCount_ == kMaxMarks) continue;

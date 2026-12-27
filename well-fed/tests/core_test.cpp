@@ -415,6 +415,15 @@ int main() {
         wellfed::WellFed g5({call, readMem, writeMem, win64, kBase, log});
         run(g5, wellfed::WellFed::kSettle + 5);
         assert(mealOf(0) == now - 200000 && mealOf(1) == now);
+        // Lucia's object turns up later: found by itself, while Jason stays fed.
+        buildArena(now, now - 200000);
+        mem<uint32_t>(kOwner[1] + 12) = 0;
+        wellfed::WellFed g6({call, readMem, writeMem, win64, kBase, log});
+        run(g6, wellfed::WellFed::kSettle + 5);
+        assert(mealOf(0) == now && mealOf(1) == now - 200000);
+        mem<uint32_t>(kOwner[1] + 12) = 0xD058819Fu;
+        run(g6, 70);
+        assert(mealOf(1) == now);
         arenaUp = false;
         w = saved;
     }

@@ -37,6 +37,7 @@ private:
     int wanted(Ped p);
     bool inCompound();
     uint32_t runningCompound();  // a compound script's hash, 1 when the thread list is unreadable, 0 for none
+    bool cap(int& level);  // the max wanted level; false when the title didn't answer
     void arm(uint32_t script);
     void hold(Ped p, double now);
     void disarm(Ped p, const char* why);
@@ -47,7 +48,7 @@ private:
     bool enabled_ = true, notify_ = false;
     bool armed_ = false, inside_ = false, threadListWarned_ = false, threadListLogged_ = false;
     double nextScan_ = 0, lastInside_ = -1e9, nextMax_ = 0;
-    int savedMax_ = -1;
+    int savedMax_ = -1;  // the last cap that wasn't our 0; 0: it was 0 all along, -1: unknown
     uint32_t script_ = 0;
 };
 

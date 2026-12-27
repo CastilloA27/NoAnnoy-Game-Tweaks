@@ -280,6 +280,7 @@ int main() {
         static Mark s[4];
         assert(m.marks(s, 4) == 1 && !s[0].dot && s[0].lo[0] == -1 && s[0].hi[2] == .25f && s[0].axes[1][1] == 1 && s[0].axes[1][0] == 0);
         assert(std::fabs(s[0].at[0] - X - 2) < .01f && s[0].kind == kCash && w.glow.empty() && colour()[2] == 1);
+        assert(!s[0].grow[0] && !s[0].grow[1] && !s[0].grow[2]);  // only guns have parts
         m.set.markers = true; run(m, 1); assert(m.marks(s, 4) == 2 && s[1].dot && std::fabs(s[1].at[2] - Z - .25f) < .01f);
         m.scene = false; run(m, 1); assert(w.glow.size() == 1);  // no upscaler: the sweep instead
         m.scene = true; run(m, 1); assert(w.glow.empty());

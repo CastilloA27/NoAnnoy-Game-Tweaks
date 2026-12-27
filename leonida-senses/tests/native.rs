@@ -26,6 +26,7 @@ fn outlines_on_the_gpu() {
     // Says so and passes on a machine without a Vulkan device.
     compile_and_run("outline_test", &["tests/outline_test.cpp", "src/outline_gpu.cpp"], &["-lvulkan"], &[]);
     compile_and_run("sweep_test", &["tests/outline_test.cpp", "src/outline_gpu.cpp"], &["-lvulkan"], &["/dev/null".into(), "sweep".into()]);
+    compile_and_run("gun_test", &["tests/outline_test.cpp", "src/outline_gpu.cpp"], &["-lvulkan"], &["/dev/null".into(), "gun".into()]);
 }
 
 #[test]

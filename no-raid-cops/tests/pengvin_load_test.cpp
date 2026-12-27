@@ -56,6 +56,10 @@ int main(int argc, char** argv) {
     host.natives.invoke = invoke;
     pengvin_mod_callbacks_t cb{};
     cb.size = sizeof cb;
+    assert(entry(&host, &cb) && !cb.tick && bools == 2);  // another title build: off
+    bools = 0;
+    host.title_timestamp = 0x6AF783D4u;
+    host.title_image_size = 0x0B06D000u;
     assert(entry(&host, &cb) && cb.tick && bools == 2);
     for (int f = 0; f < 30; ++f) cb.tick(cb.user, f, 1.0 / 30, true);
     assert(!ignore);

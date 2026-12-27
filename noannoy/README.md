@@ -31,10 +31,6 @@ A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb
 
 For title build 1.0.2.1, single player.
 
-## Known issue
-
-Outlines on some guns miss attachments such as the magazine.
-
 ## Licence
 
 [MIT](LICENSE). Bundled code: [THIRD-PARTY.txt](THIRD-PARTY.txt).

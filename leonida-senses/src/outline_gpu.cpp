@@ -17,8 +17,9 @@ struct Push {
     int32_t corner[2];
     uint32_t flags;
     float phase;
+    float grow[4];
 };
-static_assert(sizeof(Push) == 112, "what the shader reads, within the 128 bytes every device has");
+static_assert(sizeof(Push) == 128, "what the shader reads, within the 128 bytes every device has");
 
 #define FUNCTIONS(X)                                                                                                     \
     X(CreateShaderModule) X(DestroyShaderModule) X(CreateDescriptorSetLayout) X(CreatePipelineLayout)                    \
@@ -168,8 +169,9 @@ bool draw(const pengvin_pre_upscale_frame_t& f, const View& v, const Thing* thin
             bool whole = false;
             for (int c = 0; c < 8; ++c) {
                 float q[3], x, y;
+                const auto corner = [&](int a) { return c >> a & 1 ? t.hi[a] + t.grow[a] : t.lo[a] - t.grow[a]; };
                 for (int k = 0; k < 3; ++k)
-                    q[k] = t.at[k] + (c & 1 ? t.hi : t.lo)[0] * t.axes[0][k] + (c & 2 ? t.hi : t.lo)[1] * t.axes[1][k] + (c & 4 ? t.hi : t.lo)[2] * t.axes[2][k];
+                    q[k] = t.at[k] + corner(0) * t.axes[0][k] + corner(1) * t.axes[1][k] + corner(2) * t.axes[2][k];
                 if (!project(v, q, w, h, x, y)) { whole = true; break; }  // the camera is among its corners
                 l = std::fmin(l, x), r = std::fmax(r, x), top = std::fmin(top, y), b = std::fmax(b, y);
             }
@@ -188,6 +190,8 @@ bool draw(const pengvin_pre_upscale_frame_t& f, const View& v, const Thing* thin
             if (t.hi[2] - t.lo[2] > .1f) p.lo[2] += .02f;  // not the ground it stands on
             p.lo[3] = v.near;
             p.hi[3] = line;
+            std::memcpy(p.grow, t.grow, sizeof t.grow);
+            p.grow[3] = t.grow[0] > 0 || t.grow[1] > 0 || t.grow[2] > 0;
         }
         l = std::fmax(l - line - 2, 0), top = std::fmax(top - line - 2, 0), r = std::fmin(r + line + 2, w), b = std::fmin(b + line + 2, h);
         if (!(r > l) || !(b > top)) continue;

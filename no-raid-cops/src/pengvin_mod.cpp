@@ -7,6 +7,8 @@
 
 namespace {
 
+constexpr uint32_t kTitleTimestamp = 0x6AF783D4u, kTitleImageSize = 0x0B06D000u;  // title build 1.0.2.1
+
 const pengvin_host_api_t* g_host = nullptr;
 double g_now = 0;
 
@@ -54,7 +56,8 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
                                           false, onNotify, 0);
     g_guard.setEnabled(enabled ? cfg.get_bool(cfg.ctx, enabled) : true);
     g_guard.setNotify(notify ? cfg.get_bool(cfg.ctx, notify) : false);
-    callbacks->tick = onTick;
-    log("No Raid Cops " MOD_VERSION " loaded");
+    const bool build = host->title_timestamp == kTitleTimestamp && host->title_image_size == kTitleImageSize;
+    if (build) callbacks->tick = onTick;
+    log(build ? "No Raid Cops " MOD_VERSION " loaded" : "No Raid Cops " MOD_VERSION ": not title build 1.0.2.1: off");
     return true;
 }

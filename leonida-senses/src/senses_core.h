@@ -26,6 +26,7 @@ enum Style : uint32_t { kSweep, kOutline, kTint, kOutlineTint, kSweepOutline, kS
 struct Settings {
     uint32_t style = kSweep;
     float sweep[3] = {1.f, .72f, .25f};
+    bool sweepByKind = false;          // the title has one colour for all of them: the front end draws the sweep itself
     bool outlines = true, markers = false, dots = true;  // markers: dots in the world; dots: minimap blips
     int blipSize = 60, blipMost = 10;  // percent; how many at once, nearest first
     uint32_t blipColour = 0;           // 0: by kind, else one of the kinds' colours

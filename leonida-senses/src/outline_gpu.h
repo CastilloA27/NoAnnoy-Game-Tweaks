@@ -17,9 +17,10 @@ struct Thing {
     float axes[3][3], at[3];  // its own axes in the world, its origin
     float lo[3], hi[3];       // its box, along them
     float colour[3], strength;
-    uint32_t flags;           // of kOutline, kTint, kDot
+    uint32_t flags;           // of kOutline, kTint, kDot, kSweep
+    float phase;              // kSweep: where the band is, 0 to 1 from corner to corner
 };
-enum : uint32_t { kOutline = 1, kTint = 2, kDot = 4 };  // kDot: a dot at the origin, seen through everything
+enum : uint32_t { kOutline = 1, kTint = 2, kDot = 4, kSweep = 8 };  // kDot: a dot at the origin, seen through everything
 
 // In a pre-upscale hook. WIDTH: pixels at 1440 lines. False: this device or these images can't be used.
 bool draw(const pengvin_pre_upscale_frame_t& frame, const View& view, const Thing* things, int count, float width);

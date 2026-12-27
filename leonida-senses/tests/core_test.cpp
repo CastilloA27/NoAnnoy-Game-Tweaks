@@ -270,6 +270,9 @@ int main() {
         m.scene = true; run(m, 1); assert(w.glow.empty());
         m.set.style = kSweepOutline; run(m, 1); assert(m.marks(s, 4) == 2 && w.glow.size() == 1);
         m.set.style = kSweep; run(m, 1); assert(m.marks(s, 4) == 1 && s[0].dot && w.glow.size() == 1);
+        m.set.sweepByKind = true; run(m, 1); assert(m.marks(s, 4) == 2 && !s[0].dot && w.glow.empty());  // drawn by the front end
+        m.scene = false; run(m, 1); assert(w.glow.size() == 1);
+        m.scene = true; m.set.sweepByKind = false;
         m.set.style = kTint; w.driving = true; run(m, 1); assert(m.marks(s, 4) == 0 && w.glow.empty());
         std::memset(o + 0x20, 0, 8);
         w.driving = false; run(m, 1); assert(m.marks(s, 4) == 1 && s[0].dot);  // no model: just the dot

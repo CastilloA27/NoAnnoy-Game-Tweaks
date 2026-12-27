@@ -15,7 +15,8 @@ constexpr uint32_t kCode[] = {
 struct Push {
     float local[3][4], lo[4], hi[4], colour[4];
     int32_t corner[2];
-    uint32_t flags, pad;
+    uint32_t flags;
+    float phase;
 };
 static_assert(sizeof(Push) == 112, "what the shader reads, within the 128 bytes every device has");
 
@@ -155,6 +156,7 @@ bool draw(const pengvin_pre_upscale_frame_t& f, const View& v, const Thing* thin
         float l = w, r = 0, top = h, b = 0;
         Push p{};
         p.flags = t.flags;
+        p.phase = t.phase;
         std::memcpy(p.colour, t.colour, sizeof t.colour);
         p.colour[3] = t.strength;
         if (t.flags & kDot) {

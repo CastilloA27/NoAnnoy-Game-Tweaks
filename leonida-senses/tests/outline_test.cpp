@@ -128,6 +128,8 @@ int main(int argc, char** argv) {
     for (int k = 0; k < 3; ++k) t.lo[k] = -radius * 1.01f, t.hi[k] = radius * 1.01f, t.colour[k] = 1;
     t.strength = 1;
     t.flags = outline::kOutline;
+    const bool sweep = argc > 2;  // a picture of the sweep instead
+    if (sweep) t.flags = outline::kSweep, t.phase = .5f, t.colour[0] = .2f, t.colour[2] = .3f;
 
     for (int round = 0; round < 40; ++round) {  // more than there are slots; the last one is checked
         const VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr, 0, nullptr};
@@ -183,6 +185,11 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < W * H; ++i)
             for (int k = 0; k < 3; ++k) std::fputc(int(255 * std::pow(std::fmin(whole(got[i * 4 + size_t(k)]) * .0094f, 1.f), 1 / 2.2f)), p);
         std::fclose(p);
+    }
+    if (sweep) {  // a band on the ball and nothing else
+        assert(onBall == changed && changed > 300 && !onPole);
+        std::puts("outline_test: sweep ok");
+        return 0;
     }
     assert(changed > 500 && onPole == 0 && astray == 0 && missed * 50 < edge);
     std::puts("outline_test: ok");

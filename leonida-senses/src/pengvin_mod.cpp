@@ -1,4 +1,5 @@
 // Leonida Senses for PengVIn: a native mod (ABI v1). Settings: Pause > PengVIn > Mods > Leonida Senses.
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -103,6 +104,7 @@ void beforeWalkOnly(uintptr_t, pengvin_regs_t* r) noexcept { r->rcx = reinterpre
 void onChoice(uintptr_t user, pengvin_config_id_t, uint32_t value) noexcept {
     *reinterpret_cast<uint32_t*>(user) = value;
     std::memcpy(g_mod->set.sweep, kPalette[g_sweepColour < 5 ? g_sweepColour : 1], sizeof g_mod->set.sweep);
+    g_mod->set.sweepByKind = g_sweepColour == 5;
 }
 void onHold(uintptr_t, pengvin_action_id_t) noexcept {}  // polled instead: it is a hold
 
@@ -171,7 +173,7 @@ bool readView(outline::View& v) {
 void onScene(uintptr_t, const pengvin_pre_upscale_frame_t* f) noexcept {
     if (!f || f->size < sizeof *f || g_refused) return;
     static senses::Mark list[senses::Senses::kMaxMarks];
-    static outline::Thing things[senses::Senses::kMaxMarks];
+    static outline::Thing things[senses::Senses::kMaxMarks * 2];  // a sweep and an outline each
     int n = 0;
     {
         Lock lock;
@@ -185,9 +187,12 @@ void onScene(uintptr_t, const pengvin_pre_upscale_frame_t* f) noexcept {
     static constexpr float kColour[senses::kKinds][3] = {{1, 1, 1}, {.2f, .9f, .3f}, {.55f, .25f, 1}, {1, .65f, .15f}, {1, .15f, .1f}};
     const uint32_t style = g_mod->set.style;
     const uint32_t flags = style == senses::kTint ? uint32_t(outline::kTint) : style == senses::kOutlineTint ? outline::kOutline | outline::kTint : uint32_t(outline::kOutline);
+    const bool sweeps = g_mod->set.sweepByKind && (style == senses::kSweep || style == senses::kSweepOutline);
+    const float phase = float(std::fmod(wallClock(), 2.2) / 2.2 * 1.8 - .3);  // across in 1.2 s, then a pause
+    int count = 0;
     for (int i = 0; i < n; ++i) {
         const senses::Mark& m = list[i];
-        outline::Thing& t = things[i];
+        outline::Thing& t = things[count++];
         std::memcpy(t.axes, m.axes, sizeof t.axes);
         std::memcpy(t.at, m.at, sizeof t.at);
         std::memcpy(t.lo, m.lo, sizeof t.lo);
@@ -195,8 +200,15 @@ void onScene(uintptr_t, const pengvin_pre_upscale_frame_t* f) noexcept {
         std::memcpy(t.colour, m.dot || g_lineColour > 4 ? kColour[m.kind] : kPalette[g_lineColour], sizeof t.colour);
         t.strength = m.alpha;
         t.flags = m.dot ? uint32_t(outline::kDot) : flags;
+        if (!sweeps || m.dot) continue;
+        outline::Thing& s = style == senses::kSweep ? t : things[count++];
+        s = t;
+        std::memcpy(s.colour, kColour[m.kind], sizeof s.colour);
+        s.strength = m.alpha * float(g_mod->set.brightness) / 100;
+        s.flags = outline::kSweep;
+        s.phase = phase;
     }
-    const bool ok = outline::draw(*f, view, things, n, float(g_thickness));
+    const bool ok = outline::draw(*f, view, things, count, float(g_thickness));
     static bool said = false;
     if (!said || !ok) {
         said = true;
@@ -252,13 +264,13 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     addBool("outlines", "Highlight without Focus", "Shows nearby loot, doors and usable things while Focus is off, in the style below. "
             "Never in a fight, a cutscene or a vehicle.", s.outlines);
     static constexpr const char* kStyleNames[] = {"Light sweep", "Thin outline", "Tint", "Outline and tint", "Sweep and outline"};
-    static constexpr const char* kSweepNames[] = {"White", "Gold", "Blue", "Green", "Red"};
+    static constexpr const char* kSweepNames[] = {"White", "Gold", "Blue", "Green", "Red", "By kind"};
     static constexpr const char* kLineNames[] = {"White", "Gold", "Blue", "Green", "Red", "By kind"};
     static_assert(sizeof kStyleNames / sizeof *kStyleNames == senses::kStyles);
     addChoice("style", "Highlight style", "Outlines and tints follow the thing's shape, and are hidden by what is in front of it. They need an upscaler on; without one you get the light sweep.", kStyleNames, s.style);
     addChoice("line_colour", "Outline colour", "For outlines and tints.", kLineNames, g_lineColour);
     addInt("thickness", "Outline thickness", "", 1, 6, 1, g_thickness);
-    addChoice("sweep_colour", "Sweep colour", "For the light sweep.", kSweepNames, g_sweepColour);
+    addChoice("sweep_colour", "Sweep colour", "For the light sweep. By kind: cash green, drugs purple, valuables orange, weapons red, the rest white. It needs an upscaler on; without one it is gold.", kSweepNames, g_sweepColour);
     addInt("brightness", "Sweep brightness", "In percent.", 10, 100, 10, s.brightness);
     addInt("range", "Loot range", "How far loot is shown, in metres. Doors and usable things show within 12 m at most.", 5, 50, 5, s.range);
     addBool("usable", "Show doors and usable things", "Doors, cash machines and the like.", s.show[senses::kUsable]);

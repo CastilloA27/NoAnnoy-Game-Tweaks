@@ -443,7 +443,7 @@ void Senses::scan(double) {
         targets_[i] = targets_[--count_];
     }
     if (engine_ != 1) return;
-    const bool draw = set.outlines && count_ > 0 && (set.style == kSweep || set.style == kSweepOutline || !scene);
+    const bool draw = set.outlines && count_ > 0 && (!scene || (!set.sweepByKind && (set.style == kSweep || set.style == kSweepOutline)));
     if (draw) drawing(true);
     for (int i = 0; i < count_; ++i) outline(targets_[i], draw);
     if (!draw) drawing(false);
@@ -468,7 +468,7 @@ int Senses::marks(Mark* out, int cap) const {
 }
 
 void Senses::mark() {
-    const bool boxes = set.outlines && set.style != kSweep;
+    const bool boxes = set.outlines && (set.style != kSweep || set.sweepByKind);
     for (int i = 0; i < count_ && markCount_ < kMaxMarks; ++i) {
         const Target& t = targets_[i];
         Entity e;

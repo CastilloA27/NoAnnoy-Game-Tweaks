@@ -1,0 +1,6 @@
+name = "Leonida Senses"
+version = "0.1.0"
+author = "ShaneMain"
+description = "Highlights loot, doors and usable things without Focus, and makes Focus work like a hunter's senses: full speed, no time limit, hold to use."
+library = "libleonida_senses.so"
+enabled = false

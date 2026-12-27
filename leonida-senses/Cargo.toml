@@ -1,0 +1,19 @@
+[package]
+name = "leonida_senses"
+version = "0.1.0"
+description = "Highlights loot, doors and usable things without Focus, and makes Focus work like a hunter's senses: full speed, no time limit, hold to use."
+authors = ["ShaneMain"]
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+
+[build-dependencies]
+cc = "1"
+
+[profile.release]
+strip = true

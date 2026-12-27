@@ -1,0 +1,64 @@
+// Loads the built PengVIn mod with a fake host: entry, settings, ticks and overlay, on a title whose code doesn't match.
+#include <dlfcn.h>
+
+#undef NDEBUG
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+
+#include "pengvin_mod.h"
+
+namespace {
+int bools = 0, ints = 0, actions = 0, reads = 0;
+void logFn(uintptr_t, pengvin_log_level_t, pengvin_utf8_t m) { std::printf("log: %.*s\n", int(m.len), reinterpret_cast<const char*>(m.data)); }
+}  // namespace
+
+int main(int argc, char** argv) {
+    assert(argc == 2);
+    void* lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
+    assert(lib);
+    auto entry = reinterpret_cast<pengvin_mod_entry_fn>(dlsym(lib, "pengvin_mod_entry"));
+    assert(entry);
+    static pengvin_host_api_t host{};
+    pengvin_mod_callbacks_t cb{};
+    cb.size = sizeof cb;
+    host.abi_version = PENGVIN_MOD_ABI_VERSION;
+    host.size = offsetof(pengvin_host_api_t, memory_ext);
+    assert(!entry(&host, &cb));  // too old a host
+    host.size = sizeof host;
+    host.title_base = 0x140000000ull;
+    host.title_timestamp = 0x6AF783D4u;
+    host.title_image_size = 0x0B06D000u;
+    host.log = logFn;
+    host.config.register_bool = [](uintptr_t, pengvin_utf8_t key, pengvin_utf8_t label, pengvin_utf8_t text, bool def, pengvin_config_bool_fn fn, uintptr_t user) -> pengvin_config_id_t {
+        assert(def && fn && user && text.len);
+        std::printf("setting %.*s: %.*s\n", int(key.len), reinterpret_cast<const char*>(key.data), int(label.len), reinterpret_cast<const char*>(label.data));
+        fn(user, 1, true);
+        return pengvin_config_id_t(++bools);
+    };
+    host.config.register_int = [](uintptr_t, pengvin_utf8_t, pengvin_utf8_t, pengvin_utf8_t, int64_t def, int64_t lo, int64_t hi, int64_t, pengvin_config_int_fn fn, uintptr_t user) -> pengvin_config_id_t {
+        assert(def >= lo && def <= hi && fn && user);
+        return pengvin_config_id_t(100 + ++ints);
+    };
+    host.config.get_bool = [](uintptr_t, pengvin_config_id_t) { return true; };
+    host.config.get_int = [](uintptr_t, pengvin_config_id_t) { return int64_t(20); };
+    host.actions.register_action = [](uintptr_t, const pengvin_action_desc_t* d) -> pengvin_action_id_t {
+        assert(d->size == sizeof *d && d->callback && !d->default_key.vk && !d->default_pad.buttons);
+        return pengvin_action_id_t(++actions);
+    };
+    host.actions_ext.is_down = [](uintptr_t, pengvin_action_id_t) { return false; };
+    host.input.pad_state = [](uint32_t slot, pengvin_pad_t* p) { p->buttons = PENGVIN_PAD_ALL_BUTTONS; return slot == 0; };
+    host.natives.invoke = [](uint64_t, const uint64_t*, size_t, uint64_t*, size_t) { assert(!"no natives on unknown code"); return false; };
+    host.memory.read = [](uintptr_t, uint8_t* out, size_t n) { ++reads; std::memset(out, 0xCC, n); return true; };
+    host.memory.write = [](uintptr_t, const uint8_t*, size_t) { assert(!"no writes on unknown code"); return false; };
+    host.memory.call_win64 = [](uintptr_t, const uint64_t*, size_t, uint64_t*, uint32_t*) { assert(!"no title calls on unknown code"); return false; };
+    assert(entry(&host, &cb) && cb.tick && cb.overlay && bools == 12 && ints == 2 && actions == 1);
+    for (int f = 0; f < 90; ++f) cb.tick(cb.user, uint32_t(f), 1.0 / 30, f > 10);
+    assert(reads == 1);
+    pengvin_overlay_t o{};
+    o.size = sizeof o;
+    o.width = 1920, o.height = 1080;
+    o.circle = [](uintptr_t, float, float, float, float, float, float, float, float) { assert(!"nothing to draw"); };
+    cb.overlay(cb.user, &o);
+    std::puts("pengvin_load_test: ok");
+}

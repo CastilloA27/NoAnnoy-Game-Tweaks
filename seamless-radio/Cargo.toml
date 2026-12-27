@@ -1,0 +1,19 @@
+[package]
+name = "seamless_radio"
+version = "0.1.0"
+description = "The radio carries on between your car and your earbuds: same station, same song, when you get in and out."
+authors = ["ShaneMain"]
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+
+[build-dependencies]
+cc = "1"
+
+[profile.release]
+strip = true

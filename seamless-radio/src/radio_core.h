@@ -1,0 +1,60 @@
+// Seamless Radio: hands the station that is playing from the earbuds to the car's radio and back. Host-agnostic.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+namespace radio {
+
+struct Host {
+    bool (*call)(uint64_t id, const uint64_t* args, size_t argc, uint64_t* ret, size_t retc);
+    bool (*read)(uintptr_t addr, void* out, size_t len);
+    bool (*callWin64)(uintptr_t func, const uint64_t* args, size_t argc, uint64_t* rax);
+    uintptr_t titleBase;  // 0: unknown build, everything stays off
+    void (*log)(const char* text);
+};
+
+struct Settings {
+    bool toCar = true, toEars = true;
+    bool keepEars = false;  // earbuds stay in, the car's radio stays off (the front end hooks the title for it)
+};
+
+class Radio {
+public:
+    explicit Radio(const Host& host) : h_(host) {}
+    Settings set;
+    void tick(double now, bool ready);
+    bool wearing() const { return wearing_; }
+
+    static constexpr double kFresh = 4.0;    // what was playing this long ago still counts as playing at the door
+    static constexpr double kSwitchedOff = 1.5;  // silent this long: the player turned it off, so nothing is carried
+    static constexpr double kGiveUp = 15.0;  // no earbuds, no engine: leave it
+    static constexpr double kRetry = 0.25;
+    static constexpr double kSettled = 0.5;  // right station and on for this long: handed over, hands off
+
+private:
+    struct Set { uintptr_t emitter = 0, station = 0; uint32_t hash = 0; bool on = false; };
+    struct Heard { uintptr_t station = 0; uint32_t hash = 0; double at = -1e9; };
+    struct Handover { Heard what; double since = 0, next = 0, good = -1, playing = -1; int tunes = 0; bool active = false; };
+
+    bool verify();
+    uint64_t win64(uintptr_t rva, const uint64_t* args, size_t argc, bool& ok);
+    uint64_t native(uint64_t id, const uint64_t* args = nullptr, size_t argc = 0);
+    bool flag(uint64_t id, const uint64_t* args = nullptr, size_t argc = 0) { return native(id, args, argc) & 0xFF; }
+    Set look(uintptr_t entity);
+    bool shared(uintptr_t station);
+    bool retune(uintptr_t entity, uintptr_t emitter, uintptr_t station);
+    void begin(Handover& h, const Heard& what, double now, const char* where);
+    void work(Handover& h, uintptr_t entity, const uint64_t handle[2], bool mayPlay, double now, const char* where);
+    void forget();
+    void say(const char* fmt, ...);
+
+    Host h_;
+    int engine_ = -1;
+    unsigned faults_ = 0;
+    bool wearing_ = false, wasUsing_ = false, wasSeated_ = false;
+    uint64_t ped_[2] = {0, 0};
+    Heard ears_, car_;
+    Handover toCar_, toEars_;
+};
+
+}  // namespace radio

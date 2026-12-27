@@ -1,0 +1,72 @@
+// Seamless Radio for PengVIn: a native mod (ABI v1). Settings: Pause > PengVIn > Mods > Seamless Radio.
+#include <cstddef>
+#include <cstring>
+
+#include "pengvin_mod.h"
+#include "radio_core.h"
+
+namespace {
+
+constexpr uint32_t kTitleTimestamp = 0x6AF783D4u, kTitleImageSize = 0x0B06D000u;  // title build 1.0.2.1
+constexpr uintptr_t kHasRadio = 0x5123680, kPlayerVehicle = 0xAB760C8;
+constexpr uint8_t kHasRadioHead[] = {0x48, 0x83, 0xEC, 0x28, 0x48, 0x85, 0xC9};
+
+const pengvin_host_api_t* g_host = nullptr;
+radio::Radio* g_mod = nullptr;
+double g_now = 0;
+uint64_t g_keep = 0;  // the hook's gate: earbuds in, and the option on
+
+bool callNative(uint64_t id, const uint64_t* args, size_t argc, uint64_t* ret, size_t retc) {
+    uint64_t scratch[2];
+    return g_host->natives.invoke(id, args, argc, ret ? ret : scratch, ret ? retc : 0);
+}
+bool readTitle(uintptr_t addr, void* out, size_t len) { return g_host->memory.read(addr, static_cast<uint8_t*>(out), len); }
+bool callTitle(uintptr_t func, const uint64_t* args, size_t argc, uint64_t* rax) {
+    uint32_t signal = 0;
+    return g_host->memory.call_win64(func, args, argc, rax, &signal) && signal == 0;
+}
+pengvin_utf8_t utf8(const char* s) { return {reinterpret_cast<const uint8_t*>(s), std::strlen(s)}; }
+void log(const char* text) { g_host->log(g_host->ctx, PENGVIN_LOG_INFO, utf8(text)); }
+
+// "Does this vehicle have a radio?" With no vehicle the title answers no, and then treats the car as it does a bicycle.
+void beforeHasRadio(uintptr_t, pengvin_regs_t* r) noexcept {
+    if (r->rcx && r->rcx == *reinterpret_cast<const volatile uint64_t*>(g_host->title_base + kPlayerVehicle)) r->rcx = 0;
+}
+
+void onBool(uintptr_t user, pengvin_config_id_t, bool value) noexcept { *reinterpret_cast<bool*>(user) = value; }
+
+void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
+    g_now += dt;
+    g_mod->tick(g_now, ready);
+    __atomic_store_n(&g_keep, uint64_t(ready && g_mod->set.keepEars && g_mod->wearing()), __ATOMIC_RELAXED);
+}
+
+void addBool(const char* key, const char* label, const char* text, bool& value) {
+    const auto& c = g_host->config;
+    const auto id = c.register_bool(c.ctx, utf8(key), utf8(label), utf8(text), value, onBool, reinterpret_cast<uintptr_t>(&value));
+    if (id) value = c.get_bool(c.ctx, id);
+}
+
+}  // namespace
+
+// Called by the exported pengvin_mod_entry (lib.rs).
+extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_t* callbacks) {
+    if (!host || !callbacks || host->abi_version != PENGVIN_MOD_ABI_VERSION ||
+        host->size < offsetof(pengvin_host_api_t, hooks) + sizeof(pengvin_hooks_api_t) ||
+        callbacks->size < sizeof(pengvin_mod_callbacks_t))
+        return false;
+    g_host = host;
+    const bool build = host->title_timestamp == kTitleTimestamp && host->title_image_size == kTitleImageSize;
+    static radio::Radio mod({callNative, readTitle, callTitle, build ? host->title_base : 0, log});
+    g_mod = &mod;
+    addBool("to_car", "Earbuds to car", "Getting in, the car's radio takes over the station your earbuds were playing.", mod.set.toCar);
+    addBool("to_earbuds", "Car to earbuds", "Getting out, your earbuds take over the car's station. Needs earbuds or headphones on your character.", mod.set.toEars);
+    addBool("keep_earbuds", "Keep earbuds in", "Your earbuds stay in and keep playing in cars, and the car's radio stays off.", mod.set.keepEars);
+    if (build && !host->hooks.stage_entry(host->hooks.ctx, host->title_base + kHasRadio, kHasRadioHead, sizeof kHasRadioHead,
+                                          beforeHasRadio, nullptr, 0, &g_keep))
+        log("Seamless Radio: another mod has the title's radio check: \"Keep earbuds in\" won't work");
+    callbacks->tick = onTick;
+    log(build ? "Seamless Radio " MOD_VERSION " loaded (game build 1.0.2.1)"
+              : "Seamless Radio " MOD_VERSION " loaded, but this isn't game build 1.0.2.1: it stays off");
+    return true;
+}

@@ -1,0 +1,195 @@
+// Offline check of Seamless Radio against a fake title image and a small model of the title's two radios.
+#include <sys/mman.h>
+
+#undef NDEBUG
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
+
+#include "radio_core.h"
+
+using namespace radio;
+
+namespace {
+uint8_t* img;
+template <class T> T& at(uint8_t* p, size_t off) { return *reinterpret_cast<T*>(p + off); }
+uint64_t addr(const void* p) { return reinterpret_cast<uintptr_t>(p); }
+
+alignas(16) uint8_t manager[0x900], stations[4][0x400], settings[4][0x10], emitters[2][0x400];  // emitters: ears, car
+uint8_t ped[0x40], car[0x40];
+constexpr uint32_t kHash[4] = {0xF3992334, 0x5869FB39, 0x48548C26, 0x077E9145};  // two real ones, none, off
+enum { EARS, CAR };
+
+struct World {
+    bool playing = true, cutscene = false, scripted = false, owns = true, wearing = true, usingCar = false, seated = false, carRadio = true;
+    bool routed = false, fail = false, stuck = false;
+    int tunes[2] = {0, 0}, ons[2] = {0, 0}, offs = 0;
+} w;
+double now = 0;
+
+void tune(int e, int s) { at<uint64_t>(emitters[e], 0x1C0) = addr(stations[s]); }
+int tuned(int e) { for (int i = 0; i < 4; ++i) if (at<uint64_t>(emitters[e], 0x1C0) == addr(stations[i])) return i; return -1; }
+uint8_t& on(int e) { return emitters[e][0x3D7]; }
+
+bool call(uint64_t id, const uint64_t* a, size_t n, uint64_t* r, size_t) {
+    uint64_t v[2] = {0, 0};
+    switch (id) {
+        case 0x6471F11FF69D8A77ull: v[0] = 7; break;
+        case 0x26A8372BB81C7A4Full: case 0xAD6886E212DF34E0ull: break;
+        case 0x93551A734004CA67ull: v[0] = w.playing; break;
+        case 0x5729033625EDA6F2ull: v[0] = w.cutscene; break;
+        case 0x621221D12B11A7C3ull: v[0] = w.scripted; break;
+        case 0xE5D157829F6B52FEull: assert(n == 3 && a[0] == 7); v[0] = w.usingCar ? 9 : 0; break;
+        case 0x124601077D955A79ull: assert(n == 2); v[0] = w.seated; break;
+        case 0x31B01D2DA84EFE7Bull: assert(n == 3 && a[2] == 1); { const int e = a[0] == 9 ? CAR : EARS; ++w.ons[e]; if (!w.stuck) on(e) = 1; } break;
+        case 0xE762788D92177600ull: assert(n == 3 && a[0] == 9); ++w.offs; on(CAR) = 0; break;
+        default: assert(!"unexpected native");
+    }
+    if (r) r[0] = v[0], r[1] = v[1];
+    return true;
+}
+bool readMem(uintptr_t p, void* out, size_t n) { assert(p > 0x10000); std::memcpy(out, reinterpret_cast<void*>(p), n); return true; }
+bool win64(uintptr_t f, const uint64_t* a, size_t n, uint64_t* rax) {
+    if (w.fail) return false;
+    *rax = 0;
+    auto retune = [&](int e, uint64_t cmd, int first) {
+        auto* c = reinterpret_cast<uint8_t*>(cmd);
+        assert(at<int32_t>(c, 8) == -1 && at<uint32_t>(c, 12) == 0x77 && at<int32_t>(c, 16) == 8 && c[20] == first && c[21] == 0);
+        ++w.tunes[e];
+        if (!w.stuck) at<uint64_t>(emitters[e], 0x1C0) = at<uint64_t>(c, 0);
+    };
+    static int route = 0;
+    switch (f - addr(img)) {
+        case 0x5123680: assert(a[0] == addr(car)); *rax = 0x100 | w.carRadio; break;
+        case 0x43DD7F0: assert(n == 0); *rax = 0x100 | w.wearing; break;
+        case 0x19770A0: assert(a[1] == 8 && a[2] == 0); *reinterpret_cast<uint32_t*>(a[0]) = 0x77; break;
+        case 0x1977810: assert(a[1] % 16 == 0); route = a[0] == addr(car) ? CAR : EARS; *rax = 0x100 | w.routed; break;
+        case 0x246FB50: assert(w.routed); retune(route, a[1], 0); break;
+        case 0x183B4C0: *rax = a[0] == addr(car) ? addr(emitters[CAR]) : a[0] == addr(ped) ? addr(emitters[EARS]) : 0; break;
+        case 0x173BD90: assert(!w.routed && a[2] == 0); retune(a[0] == addr(emitters[CAR]) ? CAR : EARS, a[1], 1); break;
+        default: assert(!"unexpected title call");
+    }
+    return true;
+}
+void say(const char* t) { std::printf("  %s\n", t); }
+Host host() { return {call, readMem, win64, addr(img), say}; }
+void run(Radio& r, double s, bool ready = true) { for (double e = now + s; now < e; now += 1.0 / 30) r.tick(now, ready); }
+
+void head(uintptr_t rva, std::initializer_list<int> b) { size_t i = 0; for (int v : b) img[rva + i++] = uint8_t(v); }
+void setup() {
+    img = static_cast<uint8_t*>(mmap(nullptr, 0xB06D000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0));
+    assert(img != MAP_FAILED);
+    head(0x43DD7F0, {0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x35, 0x3C, 0x96, 0x77, 0x06});
+    head(0x19770A0, {0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE, 0x83, 0xFA, 0x03, 0x74});
+    head(0x1977810, {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC});
+    head(0x246FB50, {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC});
+    head(0x183B4C0, {0x48, 0x85, 0xC9, 0x74, 0x3F, 0x0F, 0xB6, 0x41, 0x30, 0x49, 0x89, 0xC8});
+    head(0x173BD90, {0x48, 0x83, 0xEC, 0x38, 0x4C, 0x8B, 0x4A, 0x10, 0x48, 0x8D, 0x44, 0x24});
+    at<uint64_t>(img, 0xAB56E38) = addr(ped);
+    at<uint64_t>(img, 0xAB760C8) = addr(car);  // the last car used, also on foot
+    at<uint64_t>(img, 0xAB5CDF8) = addr(manager);
+    at<int32_t>(manager, 0x840) = 4;
+    for (int i = 0; i < 4; ++i) {
+        at<uint64_t>(manager, 0x40 + 8 * size_t(i)) = addr(stations[i]);
+        at<uint64_t>(stations[i], 0x360) = addr(settings[i]);
+        at<uint32_t>(settings[i], 8) = kHash[i];
+    }
+}
+void reset() { w = {}; tune(EARS, 0); on(EARS) = 1; tune(CAR, 1); on(CAR) = 0; }
+
+// The title's part: the earbuds come out at the door and go back in once outside.
+void getIn(Radio& r) {
+    w.usingCar = true; run(r, .8);
+    if (w.carRadio) { w.wearing = false; on(EARS) = 0; tune(EARS, 2); }
+    run(r, .7);
+    w.seated = true; run(r, .5);
+}
+void getOut(Radio& r, bool engineFirst = false) {
+    if (engineFirst) { on(CAR) = 0; run(r, .6); }
+    w.seated = false; run(r, 1);
+    w.usingCar = false; run(r, .3);
+    if (w.owns) w.wearing = true;
+    run(r, 1);
+}
+}  // namespace
+
+int main() {
+    setup();
+    for (bool routed : {false, true}) {  // there and back, whichever way the title wants its radios told
+        reset(); w.routed = routed;
+        Radio r(host());
+        run(r, 1);
+        w.usingCar = true; run(r, .1);
+        assert(tuned(CAR) == 0 && !on(CAR));  // tuned at the door, silent until seated
+        getIn(r); run(r, 1);
+        assert(tuned(CAR) == 0 && on(CAR) && w.tunes[CAR] == 1 && w.ons[CAR] == 1);
+        tune(CAR, 1); run(r, 5);  // the player picks another station: theirs to keep
+        assert(tuned(CAR) == 1 && w.tunes[CAR] == 1);
+        getOut(r, routed);  // the second time, the engine takes the radio with it first
+        assert(tuned(EARS) == 1 && on(EARS) && w.tunes[EARS] == 1);
+        tune(EARS, 0); on(EARS) = 0; run(r, 5);
+        assert(!on(EARS) && w.tunes[EARS] == 1);
+    }
+    {   // nothing playing: nothing switched on, either way
+        reset(); on(EARS) = 0;
+        Radio r(host());
+        run(r, 3); getIn(r); run(r, 2);
+        assert(!on(CAR) && w.tunes[CAR] == 0);
+        getOut(r); run(r, 2);
+        assert(!on(EARS) && w.tunes[EARS] == 0);
+    }
+    {   // switched off in the car: stays off outside
+        reset();
+        Radio r(host());
+        run(r, 1); getIn(r); run(r, 2); on(CAR) = 0; run(r, 3); getOut(r);
+        assert(!on(EARS));
+    }
+    {   // no earbuds owned; a bicycle; both directions off
+        reset(); w.owns = false;
+        Radio r(host());
+        run(r, 1); getIn(r); run(r, 1); getOut(r); run(r, 20);
+        assert(w.tunes[EARS] == 0 && w.ons[EARS] == 0);
+        w.wearing = true; run(r, 2); assert(w.tunes[EARS] == 0);  // put on much later: not our business
+        reset(); w.carRadio = false;
+        run(r, 1); getIn(r); run(r, 2); getOut(r); run(r, 2);
+        assert(!w.tunes[CAR] && !w.tunes[EARS] && on(EARS) && tuned(EARS) == 0);
+        reset(); r.set.toCar = r.set.toEars = false;
+        run(r, 1); getIn(r); on(CAR) = 1; run(r, 2); getOut(r);
+        assert(!w.tunes[CAR] && !w.tunes[EARS] && !w.ons[CAR]);
+    }
+    {   // the story's radio, cutscenes and loading: hands off, and nothing remembered across them
+        reset();
+        Radio r(host());
+        run(r, 1); w.scripted = true; getIn(r); run(r, 2);
+        assert(!w.tunes[CAR] && !w.ons[CAR]);
+        reset(); run(r, 1); run(r, 1, false); getIn(r);
+        reset(); run(r, 1); w.cutscene = true; run(r, .2); w.usingCar = w.seated = true; w.wearing = false; on(EARS) = 0; w.cutscene = false; run(r, 2);
+        assert(!w.tunes[CAR]);
+    }
+    {   // a car that won't take it is left alone after a while
+        reset(); w.stuck = true;
+        Radio r(host());
+        run(r, 1); getIn(r); run(r, 20);
+        const int tunes = w.tunes[CAR];
+        assert(tunes > 5 && tunes < 80);
+        run(r, 20); assert(w.tunes[CAR] == tunes);
+    }
+    {   // earbuds stay in: the car's own radio is kept off
+        reset(); w.carRadio = false; on(CAR) = 1;
+        Radio r(host());
+        r.set.keepEars = true;
+        run(r, 1); getIn(r); run(r, 1);
+        assert(w.offs == 1 && !on(CAR) && on(EARS) && tuned(EARS) == 0);
+    }
+    {   // unknown build, changed code, failing calls
+        reset();
+        Host none = host(); none.titleBase = 0;
+        Radio a(none); run(a, 1); getIn(a);
+        reset(); img[0x173BD90] ^= 1; Radio b(host()); run(b, 1); getIn(b); img[0x173BD90] ^= 1;
+        assert(!w.tunes[CAR]);
+        reset(); w.fail = true; Radio c(host()); run(c, 1); w.fail = false; getIn(c);
+        assert(!w.tunes[CAR]);
+    }
+    std::puts("core_test: ok");
+}

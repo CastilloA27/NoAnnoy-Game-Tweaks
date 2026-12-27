@@ -1,0 +1,6 @@
+name = "Seamless Radio"
+version = "0.1.0"
+author = "ShaneMain"
+description = "The radio carries on between your car and your earbuds: same station, same song, when you get in and out."
+library = "libseamless_radio.so"
+enabled = false

@@ -27,7 +27,7 @@ struct World {
     bool playing = true, cutscene = false, wearing = true, usingCar = false, seated = false, carRadio = true;
     bool inside = false, untagged = false, refuses = false;
     int sets = 0, puts = 0;
-    bool clothes = false;
+    bool clothes = false, player = false;
     bool engine = true, driven = false, faded = false;
     bool routed = false, fail = false, stuck = false;
     int tunes[2] = {0, 0}, ons[2] = {0, 0}, offs = 0;
@@ -109,9 +109,10 @@ bool putOn(uintptr_t p, uint64_t item) {
     return !w.refuses;
 }
 bool reclothed() { return w.clothes; }
+bool byPlayer() { return w.player; }
 bool recall(uint32_t who, uint64_t* pair, bool* on) { assert(who == 0x72B3FF4); *pair = kept.pair, *on = kept.on; return kept.pair; }
 void remember(uint32_t who, uint64_t pair, bool on) { assert(who == 0x72B3FF4 && pair == kPair); kept.pair = pair, kept.on = on, ++kept.writes; }
-Host host() { return {call, readMem, win64, addr(img), say, putOn, recall, remember, reclothed}; }
+Host host() { return {call, readMem, win64, addr(img), say, putOn, recall, remember, byPlayer, reclothed}; }
 void run(Radio& r, double s, bool ready = true) { for (double e = now + s; now < e; now += 1.0 / 30) r.tick(now, ready); }
 
 void head(uintptr_t rva, std::initializer_list<int> b) { size_t i = 0; for (int v : b) img[rva + i++] = uint8_t(v); }
@@ -289,6 +290,14 @@ int main() {
         w.clothes = true; w.wearing = false; run(r, 5); assert(w.puts == 2 && w.wearing && kept.on);  // twice in a row: still the game
         w.wearing = false; run(r, 60); assert(w.puts == 2 && !w.wearing && !kept.on);
         w.wearing = true; run(r, 30); w.wearing = false; run(r, 10); assert(w.puts == 3 && w.wearing);  // later, the game's doing again
+    }
+    for (const bool inside : {false, true}) {  // taken off in the items wheel: off for good, wherever that was
+        reset();
+        Radio r(host());
+        w.inside = inside; run(r, 60);
+        w.clothes = w.player = true; w.wearing = false; run(r, 10);
+        w.player = w.inside = false; run(r, 60);
+        assert(!w.puts && !w.wearing && !kept.on);
     }
     for (int how = 0; how < 6; ++how) {  // remembered from the last session: back on if they were on; the button puts them on in any case
         reset(); w.wearing = false;

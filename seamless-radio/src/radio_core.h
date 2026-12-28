@@ -15,6 +15,7 @@ struct Host {
     // The headphones a character (by model) wore last, and whether they should be on; kept between sessions.
     bool (*recall)(uint32_t who, uint64_t* pair, bool* on) = nullptr;
     void (*remember)(uint32_t who, uint64_t pair, bool on) = nullptr;
+    bool (*byPlayer)() = nullptr;   // the player took them off just now, in the items wheel
     bool (*reclothed)() = nullptr;  // the headphones went with a whole outfit: nothing took them out as such
 };
 
@@ -36,6 +37,8 @@ public:
     // The headphones have to play on although the player's vehicle has a radio: its engine isn't running yet, or the
     // player is on the way out. The front end hides the radio from the title meanwhile.
     bool bridging() const { return bridging_; }
+    uint64_t pair() const { return pair_; }       // the headphones last worn, 0: none known
+    bool onDemand() const { return onDemand_; }   // in this car the earbuds have the music
 
     static constexpr double kFresh = 4.0;    // what was playing this long ago still counts as playing at the door
     static constexpr double kSwitchedOff = 1.5;  // silent this long: the player turned it off, so nothing is carried

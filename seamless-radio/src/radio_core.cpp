@@ -283,6 +283,7 @@ void Radio::headphones(double now, bool shown, bool inVehicle, bool seated) {
         quick_ = now - backAt_ > 20 ? 0 : quick_ + 1;
         if (quick_ >= 2) why = nullptr;
         else if (!why) why = now - usedAt_ < 5 ? "in a vehicle" : h_.reclothed && h_.reclothed() ? "by a change of clothes" : nullptr;
+        if (h_.byPlayer && h_.byPlayer()) why = nullptr;
         lost_ = pair_ && why;
         keep(pair_, why != nullptr);
         tries_ = 0, tryAt_ = now + 1.5;

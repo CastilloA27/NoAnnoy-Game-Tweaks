@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 #include "pengvin_mod.h"
 
@@ -13,6 +14,9 @@ int bools = 0, hooks = 0, calls = 0, reads = 0;
 pengvin_hook_callback_fn asks = nullptr;
 pengvin_hook_callback_fn hook = nullptr;
 const uint64_t* gate = nullptr;
+pengvin_native_watch_desc_t wheel{};
+uint32_t script = 0;
+int watches = 0;
 }  // namespace
 
 bool off = false;
@@ -62,7 +66,16 @@ int main(int argc, char** argv) {
         asks = after, ++calls;
         return true;
     };
-    host.natives.invoke = [](uint64_t, const uint64_t*, size_t, uint64_t*, size_t) { assert(!"no natives on unknown code"); return false; };
+    host.natives.invoke = [](uint64_t id, const uint64_t*, size_t, uint64_t* ret, size_t n) {
+        assert(id == 0xA3D9B69F43D36D80 && n == 1);  // the asking script's name, and nothing else on unknown code
+        *ret = script;
+        return true;
+    };
+    host.native_watch.watch = [](uintptr_t, const pengvin_native_watch_desc_t* d) {
+        assert(d->size == sizeof *d && d->pre);
+        if (d->hash == 0x0045375EEF69681D) wheel = *d;
+        return uint64_t(++watches);
+    };
     host.memory.read = [](uintptr_t, uint8_t* out, size_t n) { ++reads; std::memset(out, 0xCC, n); return true; };
     host.memory.call_win64 = [](uintptr_t, const uint64_t*, size_t, uint64_t*, uint32_t*) { assert(!"no title calls on unknown code"); return false; };
     assert(entry(&host, &cb) && cb.tick && bools == 6 && hooks == 1 && calls == 2 && *gate == 0);
@@ -74,6 +87,14 @@ int main(int argc, char** argv) {
     r.rcx = mine, hook(0, &r), assert(r.rcx == 0);          // the player's vehicle: "no vehicle, no radio"
     r.rcx = mine + 8, hook(0, &r), assert(r.rcx == mine + 8);  // anyone else's: untouched
     r.rax = 0xFF01, asks(0, &r), assert(r.rax == 0xFF00);
+    assert(watches == 2 && wheel.post);
+    for (const uint32_t who : {0x5B5EEFFEu, 0x12345678u}) {  // only the radio wheel hears about the radio
+        script = who;
+        assert(!wheel.pre(0, wheel.hash, nullptr, 0, nullptr));
+        r.rax = 0xFF01, asks(0, &r), assert(r.rax == (who == 0x5B5EEFFE ? 0xFF01 : 0xFF00));
+        wheel.post(0, wheel.hash, nullptr, 0, nullptr);
+        r.rax = 0xFF01, asks(0, &r), assert(r.rax == 0xFF00);
+    }
     off = true; bools = hooks = calls = 0;
     assert(entry(&host, &cb) && hooks == 1 && calls == 2);  // all options off: every gate is shut
     std::puts("pengvin_load_test: ok");

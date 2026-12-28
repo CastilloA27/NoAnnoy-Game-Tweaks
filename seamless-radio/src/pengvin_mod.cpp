@@ -73,13 +73,16 @@ void beforeChange(uintptr_t which, pengvin_regs_t* r) noexcept {
     __atomic_store_n(&g_changes[which].at, milliseconds(), __ATOMIC_RELAXED);
 }
 bool reclothed() {
-    const auto lately = [](int i) { return __atomic_load_n(&g_changes[i].from, __ATOMIC_RELAXED) && milliseconds() - __atomic_load_n(&g_changes[i].at, __ATOMIC_RELAXED) < 2000; };
+    const auto lately = [](int i) {
+        const uint64_t at = __atomic_load_n(&g_changes[i].at, __ATOMIC_RELAXED);  // before the clock: never later than it
+        return __atomic_load_n(&g_changes[i].from, __ATOMIC_RELAXED) && milliseconds() - at < 2000;
+    };
     return g_watching && !lately(0) && !lately(1);
 }
 void tellChanges() {
     if (reclothed()) log("Seamless Radio: headphones gone: with a change of clothes");
     for (size_t i = 0; i < 2; ++i) {
-        const uint64_t from = __atomic_load_n(&g_changes[i].from, __ATOMIC_RELAXED), ago = milliseconds() - __atomic_load_n(&g_changes[i].at, __ATOMIC_RELAXED);
+        const uint64_t from = __atomic_load_n(&g_changes[i].from, __ATOMIC_RELAXED), at = __atomic_load_n(&g_changes[i].at, __ATOMIC_RELAXED), ago = milliseconds() - at;
         if (!from || ago > 5000) continue;
         char text[128];
         std::snprintf(text, sizeof text, "Seamless Radio: headphones gone: %s %u ms before, by +0x%zX", kWatched[i].what, unsigned(ago), size_t(from - g_host->title_base));

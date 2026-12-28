@@ -57,7 +57,7 @@ private:
     bool retune(uintptr_t entity, uintptr_t emitter, uintptr_t station);
     void begin(Handover& h, const Heard& what, double now, const char* where);
     void work(Handover& h, uintptr_t entity, const uint64_t handle[2], bool mayPlay, double now, const char* where);
-    void headphones(double now, bool shown, bool inVehicle);
+    void headphones(double now, bool shown, bool inVehicle, bool seated);
     uint64_t whichPair();
     void keep(uint64_t pair, bool on);
     void tellOwned();
@@ -80,7 +80,7 @@ private:
     bool asked_ = false;    // by the player, now
     uint32_t who_ = 0;
     int tries_ = 0, quick_ = 0;  // quick_: times in a row they went right after they were put back on
-    double tryAt_ = 0, lookAt_ = 0, insideAt_ = -1e9, startAt_ = -1, tickAt_ = -1e9;
+    double tryAt_ = 0, pairAt_ = 0, lookAt_ = 0, insideAt_ = -1e9, startAt_ = -1, tickAt_ = -1e9;
     double usedAt_ = -100, backAt_ = -100;  // last in a vehicle; headphones last put back on
     Heard ears_, car_;
     Heard ride_;            // what the player hears on a ride someone else drives: a skipped one ends without a handover
@@ -89,6 +89,7 @@ private:
     double changed_[2] = {0, 0}, both_ = -1;  // both_: since when they play at once
     bool onDemand_ = false; // in this car the earbuds have the music, not its radio
     Heard demand_;          // that music, and when it was last heard
+    uintptr_t own_ = 0;     // the car's station when its engine started
     double guard_ = -1, demandAt_ = 0;  // the last engine start; the next try to bring it back
     double outAt_ = -1;     // on foot again after a skipped ride
     Handover toCar_, toEars_;

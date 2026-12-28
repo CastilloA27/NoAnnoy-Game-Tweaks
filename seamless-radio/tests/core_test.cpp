@@ -351,6 +351,38 @@ int main() {
         getIn(r); run(r, 8); on(EARS) = 0; run(r, 5); assert(!on(CAR) && !on(EARS));
         getOut(r); run(r, 3); assert(!on(EARS));
     }
+    for (int how = 0; how < 3; ++how) {  // On Demand on the earbuds, and the player chooses in the seconds after the engine start
+        reset(); tune(EARS, 2); w.engine = false;
+        Radio r(host());
+        run(r, 1); w.usingCar = true; run(r, .8); w.seated = true; run(r, 2);
+        w.engine = true; tune(CAR, 0); on(CAR) = 1; on(EARS) = 0; run(r, 2.5);
+        assert(on(EARS) && !on(CAR));  // the title's handover: undone
+        if (how == 0) on(EARS) = 0, tune(CAR, 1), on(CAR) = 1;  // a car station
+        if (how == 1) on(EARS) = 0;                             // off
+        if (how == 2) tune(EARS, 1);                            // a station on the earbuds: the car's
+        run(r, 2);
+        assert(!on(EARS) && on(CAR) == (how != 1) && (how == 1 || tuned(CAR) == 1));
+        if (how == 1) w.seated = false, run(r, .2), w.usingCar = false, run(r, 2), assert(!on(EARS));
+    }
+    {   // another station on a bike: On Demand doesn't come back at the end of the ride
+        reset(); tune(EARS, 2); w.carRadio = false;
+        Radio r(host());
+        run(r, 1); getIn(r); run(r, 10); tune(EARS, 0); run(r, 1); getOut(r);
+        assert(on(EARS) && tuned(EARS) == 0);
+    }
+    {   // a door opened and left again is no ride
+        reset(); w.wearing = false; kept = {kPair, false, 0};
+        Radio r(host());
+        run(r, 60); w.usingCar = true; run(r, 1); w.usingCar = false; run(r, 10);
+        assert(!w.puts);
+    }
+    {   // gone three times right after coming back in a cutscene is an answer too
+        reset();
+        Radio r(host());
+        run(r, 60);
+        for (int i = 0; i < 3; ++i) w.cutscene = true, run(r, 2), w.wearing = false, w.cutscene = false, run(r, 10);
+        assert(w.puts == 2 && !w.wearing);
+    }
     {   // no silence on the way in: the headphones play on until the engine runs, however long that takes
         reset(); w.engine = false;
         Radio r(host());

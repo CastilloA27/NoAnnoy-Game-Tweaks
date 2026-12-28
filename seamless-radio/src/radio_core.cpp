@@ -49,6 +49,7 @@ constexpr uintptr_t kEmitterStation = 0x1C0, kEmitterOn = 0x3D7;                
 constexpr uintptr_t kStationSettings = 0x360, kSettingsHash = 0x08;
 constexpr uint32_t kRadioOff = 0x077E9145u;
 constexpr uint32_t kOnDemand = 0x48548C26u;  // a station like the others, but the title runs it on the earbuds when they are worn
+constexpr double kSettle = 1.5;  // the title's handover shows its station within this
 constexpr double kGuard = 6;  // after an engine start, On Demand on the earbuds is kept from the title's handover
 constexpr int kSource = 8;  // the player's own choice, as the radio wheel's
 
@@ -248,10 +249,10 @@ bool Radio::putOnNow() {
 
 // Headphones that a building, a loaded save, a cutscene or a skipped ride took off go back on outside. Taken off
 // outdoors, in play, it was the player.
-void Radio::headphones(double now, bool shown, bool inVehicle) {
+void Radio::headphones(double now, bool shown, bool inVehicle, bool seated) {
     if (startAt_ < 0) startAt_ = now;
     const bool out = rode_ && !inVehicle;
-    rode_ = inVehicle;
+    rode_ = inVehicle && (rode_ || seated);  // a door opened and left again is no ride
     const bool cut = now - tickAt_ > 1;  // the title had the player until now
     tickAt_ = now;
     if (now >= lookAt_) {
@@ -264,11 +265,12 @@ void Radio::headphones(double now, bool shown, bool inVehicle) {
     if (inVehicle) usedAt_ = now;
     if (wearing_) {
         if (lost_ && tries_) backAt_ = now, say("Seamless Radio: headphones are back on");
+        if (worn_ && now >= pairAt_) again_ = true;  // another pair may have been put on
         if (!worn_ || (again_ && now >= tryAt_)) {
             const uint64_t p = whichPair();
             again_ = !p;
             keep(p ? p : pair_, true);
-            tryAt_ = now + 5;
+            tryAt_ = now + 5, pairAt_ = now + 10;
             if (!worn_) tellOwned();
         }
         worn_ = true, lost_ = asked_ = false, tries_ = 0;
@@ -279,7 +281,8 @@ void Radio::headphones(double now, bool shown, bool inVehicle) {
         const char* why = cut ? "while the game had the player" : now - insideAt_ < 5 ? "in a building" : now - startAt_ < 30 ? "after loading" : nullptr;
         // The title can change clothes twice in a row. Off again a third time is the player's answer.
         quick_ = now - backAt_ > 20 ? 0 : quick_ + 1;
-        if (!why && quick_ < 2) why = now - usedAt_ < 5 ? "in a vehicle" : h_.reclothed && h_.reclothed() ? "by a change of clothes" : nullptr;
+        if (quick_ >= 2) why = nullptr;
+        else if (!why) why = now - usedAt_ < 5 ? "in a vehicle" : h_.reclothed && h_.reclothed() ? "by a change of clothes" : nullptr;
         lost_ = pair_ && why;
         keep(pair_, why != nullptr);
         tries_ = 0, tryAt_ = now + 1.5;
@@ -384,7 +387,7 @@ void Radio::tick(double now, bool ready) {
     }
 
     const bool shown = flag(IS_SCREEN_FADED_IN);
-    headphones(now, shown, using_);
+    headphones(now, shown, using_, seated);
     if (seated) {
         uint64_t driver[2] = {0, 0};
         h_.call(GET_DRIVER_OF_VEHICLE, car, 2, driver, 2);
@@ -455,9 +458,14 @@ void Radio::tick(double now, bool ready) {
         if (set.toCar) begin(toCar_, demand_, now, "the car");
     }
     if (onDemand_ && !toCar_.active) {
-        if (running && !wasRunning_ && now - demand_.at <= 1) guard_ = now, demandAt_ = 0;  // the title's own handover comes now
+        if (running && !wasRunning_ && now - demand_.at <= 1) guard_ = now, demandAt_ = 0, own_ = 0;  // the title's own handover comes now
         const Set s = look(uintptr_t(pedAt));
-        const bool guarded = guard_ >= 0 && now - guard_ < kGuard;
+        const Set mine = look(uintptr_t(carAt));
+        // The handover brings the car's own station, or silence at the start. Another station, or silence later, is the player.
+        if (guard_ >= 0 && now - guard_ < kSettle) own_ = mine.station;
+        const bool chosen = guard_ >= 0 && now - guard_ >= kSettle && (mine.on ? mine.station != own_ : hasRadio && !s.on);
+        const bool guarded = guard_ >= 0 && now - guard_ < kGuard && !chosen;
+        if (s.emitter && (!guarded || !hasRadio) && (s.on ? s.hash != kOnDemand : now - demand_.at > kSwitchedOff)) demand_ = {};  // over
         if (s.on && s.station) {
             if (passenger_ && shown) ride_ = {s.station, s.hash, now};
             if (s.hash == kOnDemand) demand_ = {s.station, s.hash, now};

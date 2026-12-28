@@ -4,7 +4,11 @@
 
 ![Two dropped guns outlined in red, bags of drugs in purple, cash in green and a necklace box in orange, on the road by a hot rod, with a light sweeping across them](noannoy/images/highlights.gif)
 
-*Loot shows up without Focus, coloured by kind. Doors and things you can use are white.*
+*Loot shows up without Focus, coloured by kind.*
+
+![Jason on a bench next to a vending machine that is outlined in white, with a light sweeping across it](noannoy/images/sweep.gif)
+
+*Doors and things you can use are white.*
 
 ![Focus switched on in the woods: Jason by a creek in a bright, full-colour scene, with white trails across the ground and the minimap at the bottom left](noannoy/images/screenshot.jpg)
 

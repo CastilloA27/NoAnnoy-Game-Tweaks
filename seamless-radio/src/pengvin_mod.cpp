@@ -15,7 +15,7 @@ constexpr uintptr_t kHasRadio = 0x5123680, kPlayerVehicle = 0xAB760C8;
 // radio wheel, which then controls the car's radio, not the headphones'.
 constexpr uintptr_t kAsks[] = {0x1CF475A, 0x4C0C374};
 // What the story script calls while the items wheel shows, and to take one item off. Pickups and scenes do the latter too.
-constexpr uint64_t DOES_OUTFIT_EXIST = 0x28E82D6395957260, REMOVE_OUTFIT_COLLECTION_ITEM = 0x015459341C6A1F83;
+constexpr uint64_t GET_HASH_OF_THIS_SCRIPT_NAME = 0xA3D9B69F43D36D80, DOES_OUTFIT_EXIST = 0x28E82D6395957260, REMOVE_OUTFIT_COLLECTION_ITEM = 0x015459341C6A1F83;
 // The title's own way of taking them off (ped, vehicle). Put straight into a vehicle, as when a save loads, it is called with
 // no vehicle, and then doesn't ask about a radio.
 constexpr uintptr_t kTakeOff = 0x1CF4740;
@@ -86,23 +86,37 @@ bool reclothed() {
 }
 // Taken off in the items wheel: they stay off. Taken off by the same script without the wheel: the game's doing.
 constexpr uint64_t kWheelShown = 15000;
-uint32_t g_pair = 0;
+uint32_t g_pair = 0, g_asker = 0;  // g_asker: the script that last asked for them
+bool g_held = false;
+unsigned g_refused = 0;
+radio::Grip g_grip;
 uint64_t g_wheelAt = 0, g_scriptOff = 0, g_wheelOff = 0;  // the wheel last seen; the pair last taken off by a script, and by the player
 bool beforeOutfitAsked(uintptr_t, uint64_t, const uint64_t*, uint32_t, uint64_t*) noexcept {
     __atomic_store_n(&g_wheelAt, milliseconds(), __ATOMIC_RELAXED);
     return false;
 }
-bool beforeRemoveItem(uintptr_t, uint64_t, const uint64_t* args, uint32_t argc, uint64_t*) noexcept {
+bool beforeRemoveItem(uintptr_t, uint64_t, const uint64_t* args, uint32_t argc, uint64_t* results) noexcept {
     const uint32_t pair = __atomic_load_n(&g_pair, __ATOMIC_RELAXED);
     if (argc < 2 || !pair || uint32_t(args[1]) != pair) return false;
     const uint64_t t = milliseconds(), wheel = __atomic_load_n(&g_wheelAt, __ATOMIC_RELAXED);
     __atomic_store_n(&g_scriptOff, t, __ATOMIC_RELAXED);
-    if (wheel && t - wheel < kWheelShown) __atomic_store_n(&g_wheelOff, t, __ATOMIC_RELAXED);
-    return false;
+    const bool player = wheel && t - wheel < kWheelShown;
+    if (player) __atomic_store_n(&g_wheelOff, t, __ATOMIC_RELAXED);
+    uint64_t script[2] = {0, 0};
+    callNative(GET_HASH_OF_THIS_SCRIPT_NAME, nullptr, 0, script, 2);
+    __atomic_store_n(&g_asker, uint32_t(script[0]), __ATOMIC_RELAXED);
+    if (!results || !g_grip.refuse(t, __atomic_load_n(&g_held, __ATOMIC_RELAXED), player)) return false;
+    results[0] = 1;  // as if done: they stay in the outfit
+    __atomic_fetch_add(&g_refused, 1u, __ATOMIC_RELAXED);
+    return true;
 }
 bool byPlayer() {
     const uint64_t at = __atomic_load_n(&g_wheelOff, __ATOMIC_RELAXED);
     return at && milliseconds() - at < 3000;
+}
+bool byGame() {
+    const uint64_t at = __atomic_load_n(&g_scriptOff, __ATOMIC_RELAXED);
+    return at && milliseconds() - at < 3000 && !byPlayer();
 }
 void tellChanges() {
     const uint64_t off = __atomic_load_n(&g_scriptOff, __ATOMIC_RELAXED), wheel = __atomic_load_n(&g_wheelAt, __ATOMIC_RELAXED);
@@ -110,6 +124,8 @@ void tellChanges() {
         char text[128];
         if (byPlayer()) std::snprintf(text, sizeof text, "Seamless Radio: headphones taken off in the items wheel (seen %.1f s before): they stay off", double(off - wheel) / 1000);
         else std::snprintf(text, sizeof text, "Seamless Radio: headphones taken off by a script, not in the items wheel (last seen %.0f s before)", wheel ? double(off - wheel) / 1000 : -1.0);
+        log(text);
+        std::snprintf(text, sizeof text, "Seamless Radio: it was script %08X", __atomic_load_n(&g_asker, __ATOMIC_RELAXED));
         return log(text);
     }
     if (reclothed()) log("Seamless Radio: headphones gone: with a change of clothes");
@@ -204,6 +220,12 @@ void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
     if (ready && __atomic_exchange_n(&g_asked, false, __ATOMIC_RELAXED) && !g_mod->putOnNow())
         g_host->toast(g_host->ctx, utf8("Wear headphones once first: this puts the last pair back on"), 5000);
     const auto& s = g_mod->set;
+    if (const unsigned n = __atomic_exchange_n(&g_refused, 0u, __ATOMIC_RELAXED)) {
+        char text[128];
+        std::snprintf(text, sizeof text, "Seamless Radio: script %08X wanted the headphones off: refused (%u)", __atomic_load_n(&g_asker, __ATOMIC_RELAXED), n);
+        log(text);
+    }
+    __atomic_store_n(&g_held, ready && s.holdOn && g_mod->held(), __ATOMIC_RELAXED);
     __atomic_store_n(&g_pair, uint32_t(g_mod->pair()), __ATOMIC_RELAXED);
     __atomic_store_n(&g_earsPlay, uint64_t(s.keepEars || (s.stayOn && g_mod->onDemand())), __ATOMIC_RELAXED);
     __atomic_store_n(&g_worn, uint64_t(s.stayOn || s.keepEars), __ATOMIC_RELAXED);
@@ -226,13 +248,14 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
         return false;
     g_host = host;
     const bool build = host->title_timestamp == kTitleTimestamp && host->title_image_size == kTitleImageSize;
-    static radio::Radio mod({callNative, readTitle, callTitle, build ? host->title_base : 0, log, putOn, recall, remember, byPlayer, reclothed});
+    static radio::Radio mod({callNative, readTitle, callTitle, build ? host->title_base : 0, log, putOn, recall, remember, byPlayer, reclothed, byGame});
     loadKept();
     g_mod = &mod;
     addBool("to_car", "Earbuds to car", "Getting in, the car's radio takes over the station your earbuds were playing.", mod.set.toCar);
     addBool("to_earbuds", "Car to earbuds", "Getting out, your earbuds take over the car's station. Needs earbuds or headphones on your character.", mod.set.toEars);
     addBool("stay_on", "Headphones stay on", "Your character no longer takes headphones off in cars. The car's radio still plays.", mod.set.stayOn);
     addBool("put_back", "Put headphones back on", "Taken off by the game (buildings, outfits, vehicles, cutscenes) or missing from a save, they go back on outside.", mod.set.putBack);
+    addBool("hold_on", "Game can't take headphones off", "Outside and in play, only you take them off, in the items wheel. Off: the game may, and they go back on afterwards.", mod.set.holdOn);
     addBool("on_exit", "Put headphones on when getting out", "Getting out of a vehicle without headphones, your character puts the last pair on and the music carries on.", mod.set.onExit);
     const auto& c = host->config;
     c.register_button(c.ctx, utf8("put_on"), utf8("Put headphones on now"), utf8("The last pair your character wore, even if it is gone from the inventory. They go on outside, on foot."), onPutOn, 0);

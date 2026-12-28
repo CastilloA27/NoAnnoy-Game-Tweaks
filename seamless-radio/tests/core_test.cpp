@@ -27,7 +27,7 @@ struct World {
     bool playing = true, cutscene = false, wearing = true, usingCar = false, seated = false, carRadio = true;
     bool inside = false, untagged = false, refuses = false;
     int sets = 0, puts = 0;
-    bool clothes = false, player = false;
+    bool clothes = false, player = false, script = false;
     bool engine = true, driven = false, faded = false;
     bool routed = false, fail = false, stuck = false;
     int tunes[2] = {0, 0}, ons[2] = {0, 0}, offs = 0;
@@ -110,9 +110,10 @@ bool putOn(uintptr_t p, uint64_t item) {
 }
 bool reclothed() { return w.clothes; }
 bool byPlayer() { return w.player; }
+bool byGame() { return w.script && !w.player; }
 bool recall(uint32_t who, uint64_t* pair, bool* on) { assert(who == 0x72B3FF4); *pair = kept.pair, *on = kept.on; return kept.pair; }
 void remember(uint32_t who, uint64_t pair, bool on) { assert(who == 0x72B3FF4 && pair == kPair); kept.pair = pair, kept.on = on, ++kept.writes; }
-Host host() { return {call, readMem, win64, addr(img), say, putOn, recall, remember, byPlayer, reclothed}; }
+Host host() { return {call, readMem, win64, addr(img), say, putOn, recall, remember, byPlayer, reclothed, byGame}; }
 void run(Radio& r, double s, bool ready = true) { for (double e = now + s; now < e; now += 1.0 / 30) r.tick(now, ready); }
 
 void head(uintptr_t rva, std::initializer_list<int> b) { size_t i = 0; for (int v : b) img[rva + i++] = uint8_t(v); }
@@ -298,6 +299,29 @@ int main() {
         w.clothes = true; w.player = how == 1; w.wearing = false; on(EARS) = 0; run(r, how == 2 ? 70 : 10);
         w.inside = false; run(r, 10);
         assert(w.wearing == (how != 1) && on(EARS) == (how == 0) && tuned(EARS) == 1);
+    }
+    {   // a script takes them off time and again: always back on, later each time after the second; the player's word still counts
+        reset();
+        Radio r(host());
+        run(r, 60); w.script = true;
+        for (int i = 1; i <= 5; ++i) {
+            w.wearing = false; run(r, 5); assert(w.puts == (i < 3 ? i : i - 1));
+            run(r, 8); assert(w.puts == i && w.wearing && kept.on);
+        }
+        w.player = true; w.wearing = false; run(r, 60); assert(w.puts == 5 && !w.wearing && !kept.on);
+    }
+    {   // a script asks for them: refused outside in play, but not for the player, and not to one that never stops asking
+        reset();
+        Radio r(host());
+        assert(!r.held()); run(r, 60); assert(r.held());
+        w.inside = true; run(r, 2); assert(!r.held()); w.inside = false; run(r, 2); assert(r.held());
+        w.cutscene = true; run(r, 1); assert(!r.held());
+        Grip g;
+        assert(!g.refuse(90000, false, false) && !g.refuse(90000, true, true));
+        for (uint64_t t = 100000; t < 200000; t += 1000) assert(g.refuse(t, true, false));
+        int n = 0;
+        for (uint64_t t = 300000; t < 304000; t += 33) n += g.refuse(t, true, false);
+        assert(n == Grip::kMost && g.refuse(306000, true, false));
     }
     for (const bool inside : {false, true}) {  // taken off in the items wheel: off for good, wherever that was
         reset();

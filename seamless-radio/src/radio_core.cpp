@@ -288,13 +288,14 @@ void Radio::headphones(double now, bool shown, bool inVehicle, bool seated) {
         const char* why = cut ? "while the game had the player" : now - insideAt_ < 5 ? "in a building" : now - startAt_ < 30 ? "after loading" : nullptr;
         // The title can change clothes twice in a row. Off again a third time is the player's answer.
         quick_ = now - backAt_ > 20 ? 0 : quick_ + 1;
-        if (quick_ >= 2) why = nullptr;
-        else if (!why) why = now - usedAt_ < 5 ? "in a vehicle" : h_.reclothed && h_.reclothed() ? "by a change of clothes" : nullptr;
+        const bool game = h_.byGame && h_.byGame();  // surely not the player, however often
+        if (quick_ >= 2) why = game ? "again by the game" : nullptr;
+        else if (!why) why = now - usedAt_ < 5 ? "in a vehicle" : h_.reclothed && h_.reclothed() ? "by a change of clothes" : game ? "by the game" : nullptr;
         if (h_.byPlayer && h_.byPlayer()) why = nullptr;
         lost_ = pair_ && why;
         stopped_ = lost_ && !inVehicle && now - ears_.at <= kSwitchedOff ? ears_ : Heard{};
         keep(pair_, why != nullptr);
-        tries_ = 0, tryAt_ = now + 1.5;
+        tries_ = 0, tryAt_ = now + (quick_ >= 2 ? 10 : 1.5);
         tellOwned();
         if (lost_) say("Seamless Radio: headphones taken off %s", why);
     }

@@ -6,6 +6,7 @@ Keeps your music going when you get in or out of a car, for [PengVIn](https://ra
 - **Getting out:** your headphones pick up the car's station.
 - **On Demand** keeps playing on your headphones in the car, if you wear them.
 - **Headphones stay on** in cars.
+- **The game can't take headphones off** while you're outside and playing. You still can, in the items wheel.
 - **Headphones go back on** once you're outside and on foot, if a building, outfit change, vehicle, loaded save or cutscene took them off. If you took them off yourself and they come back, keep taking them off: the third time in a row they stay off.
 - **Getting out without headphones** puts your last pair on, and the car's music carries on in them.
 - **Your last pair is remembered**, for each character and between sessions. If a save loads without it, it goes back on. **Put headphones on now** in the settings does it by hand, even if the pair is gone from the inventory.

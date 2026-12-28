@@ -17,9 +17,27 @@ struct Host {
     void (*remember)(uint32_t who, uint64_t pair, bool on) = nullptr;
     bool (*byPlayer)() = nullptr;   // the player took them off just now, in the items wheel
     bool (*reclothed)() = nullptr;  // the headphones went with a whole outfit: nothing took them out as such
+    bool (*byGame)() = nullptr;     // a script took them off just now, and not in the items wheel
+};
+
+// Whether a script may take the headphones off. One that keeps asking gets its way: it may be waiting for that.
+class Grip {
+public:
+    static constexpr int kMost = 20;  // refused within kSpan, in milliseconds
+    static constexpr uint64_t kSpan = 5000;
+    bool refuse(uint64_t now, bool held, bool byPlayer) {
+        if (!held || byPlayer) return false;
+        if (now - since_ >= kSpan) since_ = now, count_ = 0;
+        return ++count_ <= kMost;
+    }
+
+private:
+    uint64_t since_ = 0;
+    int count_ = 0;
 };
 
 struct Settings {
+    bool holdOn = true;     // scripts can't take the headphones off in play
     bool putBack = true;    // headphones lost to a building, a loaded save or a cutscene are put back on
     bool onExit = true;     // getting out of a vehicle without headphones puts the last pair on, whoever took them off
     bool toCar = true, toEars = true;
@@ -33,6 +51,7 @@ public:
     Settings set;
     void tick(double now, bool ready);
     bool wearing() const { return wearing_; }  // headphones or earbuds
+    bool held() const { return wearing_ && !inside_; }  // in play and outside: only the player takes them off
     bool putOnNow();  // asked for by the player: the pair worn last. False: none known
     // The headphones have to play on although the player's vehicle has a radio: its engine isn't running yet, or the
     // player is on the way out. The front end hides the radio from the title meanwhile.

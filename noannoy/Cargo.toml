@@ -1,7 +1,7 @@
 [package]
 name = "noannoy"
-version = "1.0.4"
-description = "Small annoyances gone, in one mod: loot highlights, a better Focus, one radio for car and headphones, no hunger, no police in hideout raids."
+version = "1.1.0"
+description = "Small annoyances gone, in one mod: loot highlights, a better Focus, one radio for car and headphones, no hunger, no waiting on Bret, no police in hideout raids."
 authors = ["ShaneMain"]
 edition = "2024"
 rust-version = "1.88"

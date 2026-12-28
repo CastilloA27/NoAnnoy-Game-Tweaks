@@ -21,6 +21,7 @@
 | [Leonida Senses](leonida-senses) | Highlights loot, and Focus without slow motion or a time limit |
 | [Seamless Radio](seamless-radio) | Music carries on between car and headphones |
 | [Well Fed](well-fed) | Food buffs always on, no hunger |
+| [Bret Buys It All](bret-buys-it-all) | Sell every animal to Bret by photo, at full price |
 | [No Raid Cops](no-raid-cops) | No police in gang hideout raids |
 
 ## Install

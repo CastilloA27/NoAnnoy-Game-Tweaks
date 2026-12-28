@@ -15,8 +15,8 @@ A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb
 *Focus with NoAnnoy: the screen gets brighter instead of darker.*
 
 **Highlights**
-- Loot, doors and usable things are outlined without Focus.
-- Cash is green, drugs purple, valuables orange, weapons red. You can change the style and colour.
+- Loot, animal carcasses, doors and usable things are outlined without Focus.
+- Cash is green, drugs purple, valuables orange, weapons red, animal carcasses blue. You can change the style and colour.
 - Outlines need an upscaler switched on. Without one you get a light sweep.
 
 **Focus**
@@ -27,7 +27,7 @@ A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb
 
 **Radio**
 - Your station carries on between car and headphones.
-- Headphones stay on in cars, and go back on after a building or outfit change takes them off.
+- Headphones stay on in cars and outdoors: only you take them off, in the items wheel. They go back on after a building or outfit change takes them off. To let the game take them off again, switch off **Game can't take headphones off** and **Put headphones back on**.
 - Getting out of a vehicle without headphones puts them on.
 - Your last pair is remembered between sessions. **Put headphones on now** in the settings brings it back, even if it's gone from the inventory.
 
@@ -37,9 +37,17 @@ A [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb
 
 **Food:** buffs always on, no hunger.
 
+**Hunting**
+- Bret takes the next photo as soon as he has answered, small animals too. He pays for each when he picks it up, once you are far enough away.
+- Every animal pays in full at his counter, not just the first three each day.
+- The photo button doesn't open the phone while the photo prompt is up.
+- No camera icons over animals in your vehicle.
+
+This part needs a PengVIn with mod ABI 1.6 or newer.
+
 **Raids:** no police in gang hideout raids.
 
-Replaces No Raid Cops and Well Fed. If you have either, uninstall it first.
+Replaces No Raid Cops, Well Fed and Bret Buys It All. If you have any of them, uninstall it first.
 
 For title build 1.0.2.1, single player.
 

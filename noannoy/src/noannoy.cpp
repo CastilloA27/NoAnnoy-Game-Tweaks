@@ -1,4 +1,4 @@
-// NoAnnoy for PengVIn: the four parts as one mod (ABI v1). Settings: Pause > PengVIn > Mods > NoAnnoy.
+// NoAnnoy for PengVIn: the five parts as one mod (ABI v1). Settings: Pause > PengVIn > Mods > NoAnnoy.
 // Each part is the mod in its own folder; here they get one settings page, with their keys kept apart.
 #include <cstddef>
 #include <cstdio>
@@ -11,12 +11,13 @@ bool senses_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_t* callb
 bool radio_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_t* callbacks);
 bool food_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_t* callbacks);
 bool raids_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_t* callbacks);
+bool bret_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_t* callbacks);
 }
 
 namespace {
 
-struct Part { bool (*entry)(const pengvin_host_api_t*, pengvin_mod_callbacks_t*); const char* key; };
-constexpr Part kParts[] = {{senses_entry, ""}, {food_entry, "food_"}, {radio_entry, "radio_"}, {raids_entry, "raids_"}};
+struct Part { bool (*entry)(const pengvin_host_api_t*, pengvin_mod_callbacks_t*); const char* key; bool optional; };  // optional: needs a newer PengVIn (ABI v1.6)
+constexpr Part kParts[] = {{senses_entry, "", false}, {food_entry, "food_", false}, {radio_entry, "radio_", false}, {bret_entry, "bret_", true}, {raids_entry, "raids_", false}};
 constexpr size_t kCount = sizeof kParts / sizeof *kParts;
 
 // PengVIn gives a mod one flat page, in the order things are registered. Rows that do nothing head the groups.
@@ -28,6 +29,7 @@ constexpr Heading kHeadings[] = {
     {"full_speed", "h_focus", "- - -  FOCUS  - - -", "How Focus works outside fights."},
     {"food_buffs", "h_food", "- - -  FOOD  - - -", "Eating and drinking."},
     {"radio_to_car", "h_radio", "- - -  RADIO  - - -", "One station for your car and your headphones."},
+    {"bret_enabled", "h_bret", "- - -  HUNTING  - - -", "Selling animals to Bret."},
     {"raids_enabled", "h_raids", "- - -  HIDEOUT RAIDS  - - -", "Police during gang hideout raids."},
 };
 constexpr const char* kLabels[][2] = {
@@ -42,6 +44,8 @@ constexpr const char* kLabels[][2] = {
     {"food_buffs", "Buffs always on"}, {"food_no_hunger", "No hunger"},
     {"radio_to_car", "Headphones to car"}, {"radio_to_earbuds", "Car to headphones"}, {"radio_stay_on", "Headphones stay on in cars"},
     {"radio_put_back", "Put headphones back on"}, {"radio_on_exit", "Put them on when getting out"}, {"radio_keep_earbuds", "Headphones replace the car radio"},
+    {"bret_enabled", "Bret buys it all"}, {"bret_no_wait", "No wait between photos"}, {"bret_full_price", "Full price at his counter"}, {"bret_small", "Small animals by photo"},
+    {"bret_keep_unpaid", "Never lose an unpaid animal"}, {"bret_no_phone", "Photo button never opens the phone"}, {"bret_icons", "Camera icons"},
     {"raids_enabled", "No police"}, {"raids_notify", "Notify when a raid starts"},
 };
 bool same(pengvin_utf8_t a, const char* b) { return std::strlen(b) == a.len && !std::memcmp(b, a.data, a.len); }
@@ -127,7 +131,10 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
         g_part = &kParts[i];
         g_parts[i] = {};
         g_parts[i].size = sizeof g_parts[i];
-        if (!g_part->entry(&g_host, &g_parts[i])) return false;
+        if (g_part->entry(&g_host, &g_parts[i])) continue;
+        if (!g_part->optional) return false;
+        g_parts[i] = {};
+        host->log(host->ctx, PENGVIN_LOG_INFO, utf8("NoAnnoy: the hunting part needs a newer PengVIn: it stays off"));
     }
     callbacks->tick = onTick;
     for (const auto& p : g_parts)

@@ -1,4 +1,4 @@
-//! The library's one export. The mod itself is C++ (`noannoy.cpp` and the four parts' folders), compiled by build.rs.
+//! The library's one export. The mod itself is C++ (`noannoy.cpp` and the five parts' folders), compiled by build.rs.
 use std::ffi::c_void;
 
 unsafe extern "C" {

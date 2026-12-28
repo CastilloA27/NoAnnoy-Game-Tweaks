@@ -1,8 +1,9 @@
-//! Compiles NoAnnoy: its own front end and the four parts from their folders. No C++ runtime: only libc and libm.
-const PARTS: [(&str, &str, &[&str]); 4] = [
+//! Compiles NoAnnoy: its own front end and the five parts from their folders. No C++ runtime: only libc and libm.
+const PARTS: [(&str, &str, &[&str]); 5] = [
     ("leonida-senses", "senses", &["senses_core.cpp", "outline_gpu.cpp"]),
     ("seamless-radio", "radio", &["radio_core.cpp"]),
     ("well-fed", "food", &["wellfed_core.cpp"]),
+    ("bret-buys-it-all", "bret", &[]),
     ("no-raid-cops", "raids", &["raid_core.cpp"]),
 ];
 

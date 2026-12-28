@@ -1,0 +1,7 @@
+name = "Bret Buys It All"
+version = "1.0.0"
+author = "ShaneMain"
+description = "Bret buys every animal you photograph: no waiting, full price, small animals too."
+library = "libbret_buys_it_all.so"
+abi = "1.6"
+enabled = false

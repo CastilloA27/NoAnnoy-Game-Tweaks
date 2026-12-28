@@ -1,0 +1,19 @@
+[package]
+name = "bret_buys_it_all"
+version = "1.0.0"
+description = "Bret buys every animal you photograph: no waiting, full price, small animals too."
+authors = ["ShaneMain"]
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+
+[build-dependencies]
+cc = "1"
+
+[profile.release]
+strip = true

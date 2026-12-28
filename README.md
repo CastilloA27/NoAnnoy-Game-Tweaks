@@ -4,7 +4,7 @@ NoAnnoy is my own set of quality-of-life fixes, built for [PengVIn](https://radi
 
 [NoAnnoy](noannoy) has all the parts in one mod.
 
-**Everything is configurable.** Turn any feature on or off, and change highlight colours, range and more, in **Pause → PengVIn → Mods → NoAnnoy**.
+**Everything is configurable**, but it comes preconfigured with my own recommended setup. Turn any feature on or off, and change highlight colours, range and more, in **Pause → PengVIn → Mods → NoAnnoy**.
 
 ![Two dropped guns outlined in red, bags of drugs in purple, cash in green and a necklace box in orange, on the road by a hot rod, with a light sweeping across them](noannoy/images/highlights.gif)
 

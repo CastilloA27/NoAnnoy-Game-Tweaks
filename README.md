@@ -1,6 +1,8 @@
 # NoAnnoy Game Tweaks
 
-[PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b) mods that remove small annoyances. [NoAnnoy](noannoy) has all of them in one mod.
+NoAnnoy is my own set of quality-of-life fixes, built for [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b). It isn't a port of another mod, though some parts build on other mods and expand them. I don't plan to port it to other forks, but anyone is welcome to.
+
+[NoAnnoy](noannoy) has all the parts in one mod.
 
 **Everything is configurable.** Turn any feature on or off, and change highlight colours, range and more, in **Pause → PengVIn → Mods → NoAnnoy**.
 

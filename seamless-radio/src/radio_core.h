@@ -41,6 +41,7 @@ public:
     bool onDemand() const { return onDemand_; }   // in this car the earbuds have the music
 
     static constexpr double kFresh = 4.0;    // what was playing this long ago still counts as playing at the door
+    static constexpr double kResume = 60.0;  // music stopped by headphones taken off goes on if they are back within this
     static constexpr double kSwitchedOff = 1.5;  // silent this long: the player turned it off, so nothing is carried
     static constexpr double kGiveUp = 15.0;  // no earbuds, no engine: leave it
     static constexpr double kRetry = 0.25;
@@ -86,6 +87,7 @@ private:
     double tryAt_ = 0, pairAt_ = 0, lookAt_ = 0, insideAt_ = -1e9, startAt_ = -1, tickAt_ = -1e9;
     double usedAt_ = -100, backAt_ = -100;  // last in a vehicle; headphones last put back on
     Heard ears_, car_;
+    Heard stopped_;         // what played when the headphones were taken off
     Heard ride_;            // what the player hears on a ride someone else drives: a skipped one ends without a handover
     bool passenger_ = false, cut_ = false;
     uintptr_t heard_[2] = {0, 0};   // the last station of the car and of the earbuds, and since when

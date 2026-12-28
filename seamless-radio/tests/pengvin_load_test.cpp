@@ -5,7 +5,6 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
-#include <initializer_list>
 
 #include "pengvin_mod.h"
 
@@ -14,8 +13,7 @@ int bools = 0, hooks = 0, calls = 0, reads = 0;
 pengvin_hook_callback_fn asks = nullptr;
 pengvin_hook_callback_fn hook = nullptr;
 const uint64_t* gate = nullptr;
-pengvin_native_watch_desc_t wheel{};
-uint32_t script = 0;
+const uint64_t* wheelGate = nullptr;
 int watches = 0;
 }  // namespace
 
@@ -62,18 +60,17 @@ int main(int argc, char** argv) {
     };
     host.hooks.stage_call = [](uintptr_t, uintptr_t site, uintptr_t target, pengvin_hook_callback_fn before, pengvin_hook_callback_fn after, uintptr_t, const uint64_t* g, bool skip) {
         if (site == host.title_base + 0x1CF481F) return target == host.title_base + 0x1AD8AB0 && before && after && g && !*g && !skip;  // only while putting them on
-        assert((site == host.title_base + 0x4C0C374 || site == host.title_base + 0x1CF475A) && target == host.title_base + 0x5123680 && !before && after && g && *g == !off && !skip);
+        assert((site == host.title_base + 0x4C0C374 || site == host.title_base + 0x1CF475A) && target == host.title_base + 0x5123680 && !before && after && g && !skip);
+        if (site == host.title_base + 0x1CF475A) assert(*g == !off);  // the title itself, getting in
+        else wheelGate = g;                                           // the radio wheel
         asks = after, ++calls;
         return true;
     };
-    host.natives.invoke = [](uint64_t id, const uint64_t*, size_t, uint64_t* ret, size_t n) {
-        assert(id == 0xA3D9B69F43D36D80 && n == 1);  // the asking script's name, and nothing else on unknown code
-        *ret = script;
-        return true;
-    };
+    host.natives.invoke = [](uint64_t, const uint64_t*, size_t, uint64_t*, size_t) { assert(!"no natives on unknown code"); return false; };
     host.native_watch.watch = [](uintptr_t, const pengvin_native_watch_desc_t* d) {
-        assert(d->size == sizeof *d && d->pre);
-        if (d->hash == 0x0045375EEF69681D) wheel = *d;
+        assert(d->size == sizeof *d && d->pre && !d->post && (d->hash == 0x28E82D6395957260 || d->hash == 0x015459341C6A1F83));
+        const uint64_t args[2] = {1, 2};
+        assert(!d->pre(d->user, d->hash, args, 2, nullptr));  // the title's call goes ahead
         return uint64_t(++watches);
     };
     host.memory.read = [](uintptr_t, uint8_t* out, size_t n) { ++reads; std::memset(out, 0xCC, n); return true; };
@@ -87,14 +84,7 @@ int main(int argc, char** argv) {
     r.rcx = mine, hook(0, &r), assert(r.rcx == 0);          // the player's vehicle: "no vehicle, no radio"
     r.rcx = mine + 8, hook(0, &r), assert(r.rcx == mine + 8);  // anyone else's: untouched
     r.rax = 0xFF01, asks(0, &r), assert(r.rax == 0xFF00);
-    assert(watches == 2 && wheel.post);
-    for (const uint32_t who : {0x5B5EEFFEu, 0x12345678u}) {  // only the radio wheel hears about the radio
-        script = who;
-        assert(!wheel.pre(0, wheel.hash, nullptr, 0, nullptr));
-        r.rax = 0xFF01, asks(0, &r), assert(r.rax == (who == 0x5B5EEFFE ? 0xFF01 : 0xFF00));
-        wheel.post(0, wheel.hash, nullptr, 0, nullptr);
-        r.rax = 0xFF01, asks(0, &r), assert(r.rax == 0xFF00);
-    }
+    assert(watches == 2 && wheelGate && !*wheelGate);  // it hears that the car has a radio
     off = true; bools = hooks = calls = 0;
     assert(entry(&host, &cb) && hooks == 1 && calls == 2);  // all options off: every gate is shut
     std::puts("pengvin_load_test: ok");

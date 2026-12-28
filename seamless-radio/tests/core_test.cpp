@@ -291,6 +291,14 @@ int main() {
         w.wearing = false; run(r, 60); assert(w.puts == 2 && !w.wearing && !kept.on);
         w.wearing = true; run(r, 30); w.wearing = false; run(r, 10); assert(w.puts == 3 && w.wearing);  // later, the game's doing again
     }
+    for (int how = 0; how < 4; ++how) {  // taken off by the game with music on: back on, and the music goes on. Not if the player did it, nor much later, nor if it was off
+        reset(); on(EARS) = how != 3; tune(EARS, 1);
+        Radio r(host());
+        w.inside = how == 2; run(r, 60);
+        w.clothes = true; w.player = how == 1; w.wearing = false; on(EARS) = 0; run(r, how == 2 ? 70 : 10);
+        w.inside = false; run(r, 10);
+        assert(w.wearing == (how != 1) && on(EARS) == (how == 0) && tuned(EARS) == 1);
+    }
     for (const bool inside : {false, true}) {  // taken off in the items wheel: off for good, wherever that was
         reset();
         Radio r(host());

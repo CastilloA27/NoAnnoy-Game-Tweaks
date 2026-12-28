@@ -262,9 +262,16 @@ void Radio::headphones(double now, bool shown, bool inVehicle, bool seated) {
         inside_ = in;
     }
     if (inside_) insideAt_ = now;
-    if (inVehicle) usedAt_ = now;
+    if (inVehicle) usedAt_ = now, stopped_ = {};
     if (wearing_) {
-        if (lost_ && tries_) backAt_ = now, say("Seamless Radio: headphones are back on");
+        if (lost_ && tries_) {
+            backAt_ = now, say("Seamless Radio: headphones are back on");
+            if (set.putBack && stopped_.station && now - stopped_.at <= kResume && !toEars_.active) {
+                stopped_.at = now;
+                begin(toEars_, stopped_, now, "the earbuds again");
+            }
+        }
+        stopped_ = {};
         if (worn_ && now >= pairAt_) again_ = true;  // another pair may have been put on
         if (!worn_ || (again_ && now >= tryAt_)) {
             const uint64_t p = whichPair();
@@ -285,6 +292,7 @@ void Radio::headphones(double now, bool shown, bool inVehicle, bool seated) {
         else if (!why) why = now - usedAt_ < 5 ? "in a vehicle" : h_.reclothed && h_.reclothed() ? "by a change of clothes" : nullptr;
         if (h_.byPlayer && h_.byPlayer()) why = nullptr;
         lost_ = pair_ && why;
+        stopped_ = lost_ && !inVehicle && now - ears_.at <= kSwitchedOff ? ears_ : Heard{};
         keep(pair_, why != nullptr);
         tries_ = 0, tryAt_ = now + 1.5;
         tellOwned();
@@ -346,7 +354,7 @@ void Radio::tick(double now, bool ready) {
     h_.call(PLAYER_PED_ID, nullptr, 0, ped, 2);
     if (ped[0] != ped_[0] || ped[1] != ped_[1]) {
         forget();
-        ride_ = {}, passenger_ = cut_ = false, outAt_ = -1;
+        ride_ = stopped_ = {}, passenger_ = cut_ = false, outAt_ = -1;
         pair_ = 0, worn_ = lost_ = inside_ = rode_ = meant_ = asked_ = again_ = false, tries_ = 0, startAt_ = -1;
         ped_[0] = ped[0], ped_[1] = ped[1];
         who_ = ped[0] ? uint32_t(native(GET_ENTITY_MODEL, ped_, 2)) : 0;

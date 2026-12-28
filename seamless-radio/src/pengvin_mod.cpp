@@ -11,12 +11,11 @@ namespace {
 
 constexpr uint32_t kTitleTimestamp = 0x6AF783D4u, kTitleImageSize = 0x0B06D000u;  // title build 1.0.2.1
 constexpr uintptr_t kHasRadio = 0x5123680, kPlayerVehicle = 0xAB760C8;
-// The same question from who takes the headphones off when the answer is yes: the title itself, getting in, and a script.
+// The same question from the title itself, getting in, which takes the headphones off when the answer is yes, and from the
+// radio wheel, which then controls the car's radio, not the headphones'.
 constexpr uintptr_t kAsks[] = {0x1CF475A, 0x4C0C374};
-// The script of the radio wheel and the items wheel, and what it calls: to choose between the car's radio and the
-// headphones', and to take off what the player chose.
-constexpr uint32_t kWheel = 0x5B5EEFFE;
-constexpr uint64_t GET_HASH_OF_THIS_SCRIPT_NAME = 0xA3D9B69F43D36D80, DOES_PLAYER_VEH_HAVE_RADIO = 0x0045375EEF69681D, REMOVE_OUTFIT_COLLECTION_ITEM = 0x015459341C6A1F83;
+// What the story script calls while the items wheel shows, and to take one item off. Pickups and scenes do the latter too.
+constexpr uint64_t DOES_OUTFIT_EXIST = 0x28E82D6395957260, REMOVE_OUTFIT_COLLECTION_ITEM = 0x015459341C6A1F83;
 // The title's own way of taking them off (ped, vehicle). Put straight into a vehicle, as when a save loads, it is called with
 // no vehicle, and then doesn't ask about a radio.
 constexpr uintptr_t kTakeOff = 0x1CF4740;
@@ -46,22 +45,10 @@ void beforeHasRadio(uintptr_t, pengvin_regs_t* r) noexcept {
     if (r->rcx && r->rcx == *reinterpret_cast<const volatile uint64_t*>(g_host->title_base + kPlayerVehicle)) r->rcx = 0;
 }
 
-// Told there is no radio, they leave the headphones on. The title still mutes them for the car's radio. The radio wheel
-// takes nothing off: it gets the true answer, and controls the car's radio, unless the headphones have the music.
-bool g_earsPlay = false;
-thread_local bool t_wheel = false;
-void afterAsks(uintptr_t, pengvin_regs_t* r) noexcept {
-    if (!t_wheel) r->rax &= ~uint64_t(0xFF);
-}
-bool byWheel() {
-    uint64_t script = 0;
-    return callNative(GET_HASH_OF_THIS_SCRIPT_NAME, nullptr, 0, &script, 1) && uint32_t(script) == kWheel;
-}
-bool beforeWheelAsks(uintptr_t, uint64_t, const uint64_t*, uint32_t, uint64_t*) noexcept {
-    t_wheel = !__atomic_load_n(&g_earsPlay, __ATOMIC_RELAXED) && byWheel();
-    return false;
-}
-void afterWheelAsks(uintptr_t, uint64_t, const uint64_t*, uint32_t, const uint64_t*) noexcept { t_wheel = false; }
+// Told there is no radio, the title leaves the headphones on, though it still mutes them for the car's radio, and the
+// radio wheel controls them: only while they have the music.
+uint64_t g_earsPlay = 0;  // gate
+void afterAsks(uintptr_t, pengvin_regs_t* r) noexcept { r->rax &= ~uint64_t(0xFF); }
 
 // With no vehicle, one that doesn't exist: the title then asks, and is told there is no radio.
 alignas(16) uint8_t g_noVehicle[0x100];
@@ -97,12 +84,20 @@ bool reclothed() {
     };
     return g_watching && !lately(0) && !lately(1);
 }
-// Taken off in the items wheel: they stay off.
+// Taken off in the items wheel: they stay off. Taken off by the same script without the wheel: the game's doing.
+constexpr uint64_t kWheelShown = 15000;
 uint32_t g_pair = 0;
-uint64_t g_wheelOff = 0;  // when
+uint64_t g_wheelAt = 0, g_scriptOff = 0, g_wheelOff = 0;  // the wheel last seen; the pair last taken off by a script, and by the player
+bool beforeOutfitAsked(uintptr_t, uint64_t, const uint64_t*, uint32_t, uint64_t*) noexcept {
+    __atomic_store_n(&g_wheelAt, milliseconds(), __ATOMIC_RELAXED);
+    return false;
+}
 bool beforeRemoveItem(uintptr_t, uint64_t, const uint64_t* args, uint32_t argc, uint64_t*) noexcept {
     const uint32_t pair = __atomic_load_n(&g_pair, __ATOMIC_RELAXED);
-    if (argc >= 2 && pair && uint32_t(args[1]) == pair && byWheel()) __atomic_store_n(&g_wheelOff, milliseconds(), __ATOMIC_RELAXED);
+    if (argc < 2 || !pair || uint32_t(args[1]) != pair) return false;
+    const uint64_t t = milliseconds(), wheel = __atomic_load_n(&g_wheelAt, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_scriptOff, t, __ATOMIC_RELAXED);
+    if (wheel && t - wheel < kWheelShown) __atomic_store_n(&g_wheelOff, t, __ATOMIC_RELAXED);
     return false;
 }
 bool byPlayer() {
@@ -110,7 +105,13 @@ bool byPlayer() {
     return at && milliseconds() - at < 3000;
 }
 void tellChanges() {
-    if (byPlayer()) return log("Seamless Radio: headphones taken off in the items wheel: they stay off");
+    const uint64_t off = __atomic_load_n(&g_scriptOff, __ATOMIC_RELAXED), wheel = __atomic_load_n(&g_wheelAt, __ATOMIC_RELAXED);
+    if (off && milliseconds() - off < 3000) {
+        char text[128];
+        if (byPlayer()) std::snprintf(text, sizeof text, "Seamless Radio: headphones taken off in the items wheel (seen %.1f s before): they stay off", double(off - wheel) / 1000);
+        else std::snprintf(text, sizeof text, "Seamless Radio: headphones taken off by a script, not in the items wheel (last seen %.0f s before)", wheel ? double(off - wheel) / 1000 : -1.0);
+        return log(text);
+    }
     if (reclothed()) log("Seamless Radio: headphones gone: with a change of clothes");
     for (size_t i = 0; i < 2; ++i) {
         const uint64_t from = __atomic_load_n(&g_changes[i].from, __ATOMIC_RELAXED), at = __atomic_load_n(&g_changes[i].at, __ATOMIC_RELAXED), ago = milliseconds() - at;
@@ -204,7 +205,7 @@ void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
         g_host->toast(g_host->ctx, utf8("Wear headphones once first: this puts the last pair back on"), 5000);
     const auto& s = g_mod->set;
     __atomic_store_n(&g_pair, uint32_t(g_mod->pair()), __ATOMIC_RELAXED);
-    __atomic_store_n(&g_earsPlay, s.keepEars || g_mod->onDemand(), __ATOMIC_RELAXED);
+    __atomic_store_n(&g_earsPlay, uint64_t(s.keepEars || (s.stayOn && g_mod->onDemand())), __ATOMIC_RELAXED);
     __atomic_store_n(&g_worn, uint64_t(s.stayOn || s.keepEars), __ATOMIC_RELAXED);
     __atomic_store_n(&g_keep, uint64_t(ready && g_mod->wearing() && (s.keepEars || g_mod->bridging())), __ATOMIC_RELAXED);
 }
@@ -236,6 +237,7 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     const auto& c = host->config;
     c.register_button(c.ctx, utf8("put_on"), utf8("Put headphones on now"), utf8("The last pair your character wore, even if it is gone from the inventory. They go on outside, on foot."), onPutOn, 0);
     addBool("keep_earbuds", "Keep earbuds in", "Your earbuds stay in and keep playing in cars, and the car's radio stays off.", mod.set.keepEars);
+    g_earsPlay = uint64_t(mod.set.keepEars);
     g_worn = uint64_t(mod.set.stayOn || mod.set.keepEars);  // before the first tick: a save may load in a car
     if (build && !host->hooks.stage_entry(host->hooks.ctx, host->title_base + kHasRadio, kHasRadioHead, sizeof kHasRadioHead,
                                           beforeHasRadio, nullptr, 0, &g_keep))
@@ -249,13 +251,13 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     for (size_t i = 0; build && i < 2; ++i)
         g_watching = host->hooks.stage_entry(host->hooks.ctx, host->title_base + kWatched[i].rva, kWatched[i].head, kWatched[i].size, beforeChange, nullptr, i, &g_always) && g_watching;
     for (uintptr_t site : kAsks)
-        if (build && !host->hooks.stage_call(host->hooks.ctx, host->title_base + site, host->title_base + kHasRadio, nullptr, afterAsks, 0, &g_worn, false))
+        if (build && !host->hooks.stage_call(host->hooks.ctx, host->title_base + site, host->title_base + kHasRadio, nullptr, afterAsks, 0, site == kAsks[0] ? &g_worn : &g_earsPlay, false))
             log("Seamless Radio: another mod has a check for the car's radio: headphones may come off in cars, as usual");
     if (build && host->size >= offsetof(pengvin_host_api_t, native_watch) + sizeof(pengvin_native_watch_api_t) && host->native_watch.watch) {
         const auto& n = host->native_watch;
-        const pengvin_native_watch_desc_t asks{sizeof asks, DOES_PLAYER_VEH_HAVE_RADIO, beforeWheelAsks, afterWheelAsks, 0};
+        const pengvin_native_watch_desc_t asked{sizeof asked, DOES_OUTFIT_EXIST, beforeOutfitAsked, nullptr, 0};
         const pengvin_native_watch_desc_t removes{sizeof removes, REMOVE_OUTFIT_COLLECTION_ITEM, beforeRemoveItem, nullptr, 0};
-        if (!n.watch(n.ctx, &asks) || !n.watch(n.ctx, &removes)) log("Seamless Radio: the wheels can't be watched: with headphones on, the radio wheel may control them in a car");
+        if (!n.watch(n.ctx, &asked) || !n.watch(n.ctx, &removes)) log("Seamless Radio: the items wheel can't be watched: headphones taken off there may go back on once");
     }
     callbacks->tick = onTick;
     log(build ? "Seamless Radio " MOD_VERSION " loaded (game build 1.0.2.1)"

@@ -3,7 +3,7 @@
 Loot highlights and Focus changes for [PengVIn](https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b). Part of [NoAnnoy](../noannoy).
 
 **Highlights, without Focus**
-- Loot, doors and usable things such as cash machines get an outline, a tint, a light sweep or a mix.
+- Loot, animal carcasses, doors and usable things such as cash machines get an outline, a tint, a light sweep or a mix.
 - Outlines and tints need an upscaler switched on. Without one you get the light sweep.
 - Loot can also show on the minimap (off by default).
 - Nothing is highlighted in fights, cutscenes or vehicles.

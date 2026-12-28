@@ -83,7 +83,7 @@ int main(int argc, char** argv) {
     const float pole[2] = {v.at[0] + fwd[0] * 3 + right[0] * .1f, v.at[1] + fwd[1] * 3 + right[1] * .1f};
 
     const char* mode = argc > 2 ? argv[2] : "";
-    const bool sweep = !std::strcmp(mode, "sweep"), gun = !std::strcmp(mode, "gun"), bag = !std::strcmp(mode, "bag");  // a picture of the sweep; a gun on the floor; a bag on its side
+    const bool sweep = !std::strcmp(mode, "sweep"), gun = !std::strcmp(mode, "gun"), bag = !std::strcmp(mode, "bag"), body = !std::strcmp(mode, "body");  // a picture of the sweep; a gun on the floor; a bag on its side; the ball as an animal's shape
     // The gun: its body, and a barrel and a magazine that stick out of it, thinner. It lies flat, in place of the ball.
     const float turn = .7f, axis[3][3] = {{std::cos(turn), std::sin(turn), 0}, {-std::sin(turn), std::cos(turn), 0}, {0, 0, 1}};
     const float gunAt[3] = {v.at[0] + fwd[0] * 2.5f, v.at[1] + fwd[1] * 2.5f, ground + .028f};
@@ -153,6 +153,12 @@ int main(int argc, char** argv) {
         for (int k = 0; k < 3; ++k) t.up[k] = axes[k][2];
         t.floor = -radius + .02f;
     }
+    // Two rods with the ball's radius, ending at its middle; its box is far larger. The floor it sinks into must not matter.
+    const float ends[4][4] = {{0, 0, 0, radius}, {0, 0, .02f, radius}, {0, 0, 0, radius}, {.02f, 0, 0, radius}};
+    if (body) {
+        t.flags |= outline::kBody, t.body = ends, t.parts = 2;
+        for (int k = 0; k < 3; ++k) t.lo[k] = -.8f, t.hi[k] = .8f;
+    }
     if (sweep) t.flags = outline::kSweep, t.phase = .5f, t.colour[0] = .2f, t.colour[2] = .3f;
 
     for (int round = 0; round < 40; ++round) {  // more than there are slots; the last one is checked
@@ -199,7 +205,7 @@ int main(int argc, char** argv) {
             changed += c;
             onBall += c && what[i] == kBall;
             onPole += c && what[i] == kPole;
-            if (c && !near(x, y, 4, kBall)) ++astray;
+            if (c && !near(x, y, body ? 12 : 4, kBall)) ++astray;
             if ((what[i] == kWall || what[i] == kFloor) && near(x, y, 1, kBall)) ++edge, missed += !c;
         }
     std::printf("outline_test: %d pixels drawn, %d on the ball, %d on the pole before it, %d astray; %d of %d edge pixels missed\n", changed, onBall, onPole, astray, missed, edge);
@@ -213,6 +219,22 @@ int main(int argc, char** argv) {
     if (sweep) {  // a band on the ball and nothing else
         assert(onBall == changed && changed > 300 && !onPole);
         std::puts("outline_test: sweep ok");
+        return 0;
+    }
+    if (body) {  // around the ball and nowhere else; the pole hides it. Parts that meet swell a little
+        int gaps = 0;
+        for (int y = 0; y < int(H); ++y)
+            for (int x = 0; x < int(W); ++x) {
+                const size_t i = size_t(y) * W + size_t(x);
+                if (what[i] == kBall || !near(x, y, 1, kBall) || near(x, y, 12, kPole)) continue;
+                bool line = false;
+                for (int k = -9; k <= 9 && !line; ++k)
+                    for (int j = -9; j <= 9 && !line; ++j) line = got[(size_t(y + k) * W + size_t(x + j)) * 4] != colour[(size_t(y + k) * W + size_t(x + j)) * 4];
+                gaps += !line;
+            }
+        std::printf("outline_test: %d gaps\n", gaps);
+        assert(changed > 500 && !onPole && !astray && onBall * 10 < changed && !gaps);
+        std::puts("outline_test: body ok");
         return 0;
     }
     assert(changed > 500 && onPole == 0 && astray == 0 && missed * 50 < edge);

@@ -25,7 +25,8 @@ static_assert(sizeof(Push) == 128, "what the shader reads, within the 128 bytes 
     X(CreateShaderModule) X(DestroyShaderModule) X(CreateDescriptorSetLayout) X(CreatePipelineLayout)                    \
     X(CreateComputePipelines) X(CreateDescriptorPool) X(AllocateDescriptorSets) X(UpdateDescriptorSets)                  \
     X(CreateImageView) X(DestroyImageView) X(CmdPipelineBarrier) X(CmdBindPipeline) X(CmdBindDescriptorSets)             \
-    X(CmdPushConstants) X(CmdDispatch)
+    X(CmdPushConstants) X(CmdDispatch) X(CreateBuffer) X(GetBufferMemoryRequirements) X(AllocateMemory)                 \
+    X(BindBufferMemory) X(CmdUpdateBuffer)
 struct Functions {
 #define X(name) PFN_vk##name name;
     FUNCTIONS(X)
@@ -38,6 +39,7 @@ VkPipelineLayout g_layout = VK_NULL_HANDLE;
 VkPipeline g_pipeline = VK_NULL_HANDLE;
 VkDescriptorSet g_sets[kFrames];
 VkImageView g_views[kFrames][2];
+VkBuffer g_bodies = VK_NULL_HANDLE;
 int g_slot = 0;
 const char* g_problem = nullptr;
 
@@ -62,22 +64,42 @@ bool prepare(const pengvin_pre_upscale_frame_t& f) {
     VkShaderModuleCreateInfo module{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0, sizeof kCode, kCode};
     VkShaderModule code;
     if (vk.CreateShaderModule(device, &module, nullptr, &code)) return fail("the shader was refused");
-    const VkDescriptorSetLayoutBinding bindings[2] = {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
-                                                      {1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}};
-    const VkDescriptorSetLayoutCreateInfo set{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, nullptr, 0, 2, bindings};
+    const VkDescriptorSetLayoutBinding bindings[3] = {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+                                                      {1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+                                                      {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}};
+    const VkDescriptorSetLayoutCreateInfo set{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, nullptr, 0, 3, bindings};
     VkDescriptorSetLayout sets;
     if (vk.CreateDescriptorSetLayout(device, &set, nullptr, &sets)) return fail("no descriptor layout");
     const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Push)};
     const VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 1, &sets, 1, &push};
     if (vk.CreatePipelineLayout(device, &layout, nullptr, &g_layout)) return fail("no pipeline layout");
-    const VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kFrames}, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, kFrames}};
-    const VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, nullptr, 0, kFrames, 2, sizes};
+    const VkDescriptorPoolSize sizes[3] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kFrames}, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, kFrames}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kFrames}};
+    const VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, nullptr, 0, kFrames, 3, sizes};
     VkDescriptorPool from;
     if (vk.CreateDescriptorPool(device, &pool, nullptr, &from)) return fail("no descriptor pool");
     VkDescriptorSetLayout each[kFrames];
     for (auto& e : each) e = sets;
     const VkDescriptorSetAllocateInfo wanted{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr, from, kFrames, each};
     if (vk.AllocateDescriptorSets(device, &wanted, g_sets)) return fail("no descriptor sets");
+    // Written in the title's own command list, never from here, so any memory will do.
+    const VkBufferCreateInfo buffer{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, nullptr, 0, kMostParts * 32, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, nullptr};
+    if (vk.CreateBuffer(device, &buffer, nullptr, &g_bodies)) return fail("no buffer");
+    VkMemoryRequirements needs;
+    vk.GetBufferMemoryRequirements(device, g_bodies, &needs);
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    for (uint32_t type = 0; type < 32 && !memory; ++type) {
+        const VkMemoryAllocateInfo a{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, nullptr, needs.size, type};
+        if (needs.memoryTypeBits >> type & 1 && vk.AllocateMemory(device, &a, nullptr, &memory)) memory = VK_NULL_HANDLE;
+    }
+    if (!memory || vk.BindBufferMemory(device, g_bodies, memory, 0)) return fail("no memory");
+    const VkDescriptorBufferInfo whole{g_bodies, 0, VK_WHOLE_SIZE};
+    for (const VkDescriptorSet set_ : g_sets) {
+        VkWriteDescriptorSet w{};
+        w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w.dstSet = set_, w.dstBinding = 2, w.descriptorCount = 1;
+        w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w.pBufferInfo = &whole;
+        vk.UpdateDescriptorSets(device, 1, &w, 0, nullptr);
+    }
     VkComputePipelineCreateInfo pipeline{};
     pipeline.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
     pipeline.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, code, "main", nullptr};
@@ -152,8 +174,26 @@ bool draw(const pengvin_pre_upscale_frame_t& f, const View& v, const Thing* thin
     const float w = float(f.color_width), h = float(f.color_height);
     const float line = std::fmin(std::fmax(width * h / 1440, .75f), 5.f);
     bool bound = false;
+    // The bodies go to the GPU first: a sweep and an outline of the same one share it.
+    static float ends[kMostParts * 2][4];
+    static int first[256];
+    int used = 0;
+    for (int i = 0; i < count && i < 256; ++i) {
+        const Thing& t = things[i];
+        first[i] = -1;
+        if (!(t.flags & kBody) || !t.body || t.parts < 1) continue;
+        if (i && things[i - 1].body == t.body) { first[i] = first[i - 1]; continue; }
+        if (used + t.parts * 2 > kMostParts * 2) continue;
+        std::memcpy(ends[used], t.body, size_t(t.parts) * 32);
+        first[i] = used, used += t.parts * 2;
+    }
+    if (used) {
+        barrier(cmd);
+        vk.CmdUpdateBuffer(cmd, g_bodies, 0, size_t(used) * 16, ends);
+    }
     for (int i = 0; i < count; ++i) {
         const Thing& t = things[i];
+        if (t.flags & kBody && (i >= 256 || first[i] < 0)) continue;
         float l = w, r = 0, top = h, b = 0;
         Push p{};
         p.flags = t.flags;
@@ -190,7 +230,8 @@ bool draw(const pengvin_pre_upscale_frame_t& f, const View& v, const Thing* thin
             p.lo[3] = v.near;
             p.hi[3] = line;
             std::memcpy(p.grow, t.grow, sizeof t.grow);
-            const float sum = std::fabs(t.up[0]) + std::fabs(t.up[1]) + std::fabs(t.up[2]);
+            if (t.flags & kBody) p.grow[0] = float(first[i]), p.grow[1] = float(t.parts);
+            const float sum = t.flags & kBody ? 0 : std::fabs(t.up[0]) + std::fabs(t.up[1]) + std::fabs(t.up[2]);
             p.grow[3] = sum > 0 ? t.floor : -1e9f;
             if (sum > 0) {  // the direction in 24 bits: the sphere folded onto a square
                 float o[2] = {t.up[0] / sum, t.up[1] / sum};

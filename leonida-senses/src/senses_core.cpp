@@ -40,7 +40,8 @@ constexpr uint32_t blipStyle(const char* s) {  // joaat
 }
 constexpr uint32_t kDot = blipStyle("blip_style_pickup_object");
 constexpr uint32_t kDotColour[kKinds] = {0, blipStyle("blip_style_debug_green"), blipStyle("blip_style_debug_pink"),
-                                         blipStyle("blip_style_debug_yellow"), blipStyle("blip_style_debug_red")};
+                                         blipStyle("blip_style_debug_yellow"), blipStyle("blip_style_debug_red"),
+                                         blipStyle("blip_style_debug_blue")};
 static_assert(blipStyle("blip_style_debug_pink") == 0x9A7FB0BFu, "the hash");
 
 // Title functions (RVA, first bytes), checked once before any is used.
@@ -57,13 +58,21 @@ constexpr Fn kPedFromHandle = {0x526E340, {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0
 constexpr Fn kAbilityComp = {0x1248370, {0x48, 0x85, 0xC9, 0x74, 0x0B, 0x8B, 0x89, 0x9C, 0x00, 0x00, 0x00, 0xE9}};  // (CPed*) -> comp
 constexpr Fn kAttachedTo = {0x4DE6230, {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x17, 0x00, 0x00, 0x00, 0x48, 0x85, 0xC0}};  // (entity id) -> parent
 constexpr Fn kSpeed = {0xC4AB10, {0x56, 0x57, 0x48, 0x83, 0xEC, 0x38, 0xC5, 0xF8, 0x29, 0x74, 0x24, 0x20}};         // reads kSpeedAt
+constexpr Fn kDead = {0x437550, {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x40, 0xB6, 0x01, 0x48, 0x85}};           // (entity) -> bool
+constexpr Fn kQuality = {0x2145500, {0x56, 0x48, 0x83, 0xEC, 0x20, 0x31, 0xF6, 0x48, 0x85, 0xC9, 0x74, 0x22}};       // (CPed*) -> its quality record, animals only
+constexpr Fn kHasTag = {0x4514930, {0x56, 0x48, 0x83, 0xEC, 0x20, 0x89, 0xCE, 0x89, 0xD1, 0xE8, 0xF2, 0xEA}};        // (tag, record) -> bool
+constexpr Fn kSkeleton = {0x4E258A0, {0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE, 0xE8, 0x43, 0x00, 0x00}};      // (entity) -> its skeleton
 constexpr Fn kAll[] = {kHighlight, kGlowColour, kFindEffect, kMixStart, kMixStop, kLootClass, kWeaponOf, kQuery, kPedFromHandle,
-                       kAbilityComp, kAttachedTo, kSpeed};
+                       kAbilityComp, kAttachedTo, kSpeed, kDead, kQuality, kHasTag, kSkeleton};
 
 constexpr uintptr_t kGlowColourAt = 0x6B531E0; // what kGlowColour sets
 constexpr uintptr_t kPools = 0xABBE7C0;        // entity pools by type
 constexpr uintptr_t kFocusTargets = 0x9E24F60; // what Focus may highlight: a component pool, entity id first
 constexpr uint32_t kNoSlot = 0x1FFFF;
+constexpr uint32_t kHuntable = 0xFD7CB6DF;     // the tag of animals that can be sold
+
+// Skeleton: its transforms (rotation, place, scale: three float[4] each), first as stored, then along the entity's axes.
+constexpr uintptr_t kBoneData = 0, kBoneCount = 0x1D8, kBonesAt = 0x30, kBoneStride = 0x30, kBonePlace = 0x10;
 
 // Ability object: vtable, then
 constexpr uintptr_t kSpeedOverride = 0x78;     // a time scale above 0 replaces the ability's own
@@ -200,7 +209,7 @@ void Senses::poll(double now) {
 }
 
 void Senses::tick(double now, bool ready, bool chord, bool key) {
-    markCount_ = 0;
+    markCount_ = bodyCount_ = 0;
     if (!ready) {  // loading: the world, and everything outlined in it, is gone
         clear(false);
         ped_ = {};
@@ -408,22 +417,22 @@ void Senses::clear(bool world) {
     drawing(false);
 }
 
-void Senses::offer(const Entity& e, Kind kind, float range) {
-    if (!set.show[kind] || e.id == 0) return;
+Senses::Target* Senses::offer(const Entity& e, Kind kind, float range) {
+    if (!set.show[kind] || e.id == 0) return nullptr;
     const float d = dist(e.pos.x - me_.x, e.pos.y - me_.y, e.pos.z - me_.z);
-    if (d > range) return;
+    if (d > range) return nullptr;
     // Held, worn or carried by someone, or part of a vehicle.
     const uint64_t id = e.id;
     bool ok = true;
     const uint64_t parent = win64(kAttachedTo.rva, &id, 1, ok);
     uint8_t type = 0;
-    if (!ok || (parent && (!h_.read(uintptr_t(parent) + 0x30, &type, 1) || type == 2 || type == 3))) return;
+    if (!ok || (parent && (!h_.read(uintptr_t(parent) + 0x30, &type, 1) || type == 2 || type == 3))) return nullptr;
     Target* t = nullptr;
     for (int i = 0; i < count_ && !t; ++i)
         if (targets_[i].id == e.id) t = &targets_[i];
-    if (t && t->seen) return;  // loot comes first, so a lootable on Focus's list keeps its colour
+    if (t && t->seen) return t;  // loot comes first, so a lootable on Focus's list keeps its colour
     if (!t) {
-        if (count_ == kMaxTargets) return;
+        if (count_ == kMaxTargets) return nullptr;
         t = &targets_[count_++];
         *t = {};
         t->id = e.id;
@@ -435,6 +444,153 @@ void Senses::offer(const Entity& e, Kind kind, float range) {
     t->seen = true;
     t->pos = e.pos;
     t->dist = d / range;
+    return t;
+}
+
+// Dead animals that can be sold, wherever they lie. Carried ones and ones in a vehicle are left out by offer().
+int Senses::carcasses(float range) {
+    uint64_t at = 0;
+    Pool p;
+    int found = 0;
+    if (!set.show[kCarcasses] || !h_.read(h_.titleBase + kPools + 8 * 3, &at, 8) || !at || !h_.read(uintptr_t(at), &p, sizeof p) || !p.data || p.count > 4096)
+        return 0;
+    for (uint32_t i = 0; i < p.count && engine_ == 1; ++i) {
+        uint32_t f = 0;
+        Entity e;
+        if (!h_.read(uintptr_t(p.flags) + 4 * i, &f, 4) || (f & p.mask) != p.mask || !entityAt(uintptr_t(p.data) + uintptr_t(i) * p.stride, e) ||
+            e.type != 3 || e.at == pedAt_ || dist(e.pos.x - me_.x, e.pos.y - me_.y, e.pos.z - me_.z) > range)
+            continue;
+        const uint64_t ped = e.at;
+        bool ok = true;
+        if (!uint8_t(win64(kDead.rva, &ped, 1, ok)) || !ok) continue;
+        const uint64_t tag[2] = {kHuntable, uint32_t(win64(kQuality.rva, &ped, 1, ok))};
+        if (!ok || !tag[1] || !uint8_t(win64(kHasTag.rva, tag, 2, ok)) || !ok) continue;
+        ++found;
+        if (Target* t = offer(e, kCarcasses, range)) fit(e, *t);
+    }
+    return found;
+}
+
+// Which joints belong together is not asked: the nearest ones do. Limbs end thin: the closer to a tip, the thinner.
+void Body::shape(const float (*joints)[3], int count, float width, float longest, Body& out) {
+    constexpr int kMost = kMostParts + 1;
+    int node[kMost], n = 0;
+    const auto apart = [&](int a, int b) { return dist(joints[a][0] - joints[b][0], joints[a][1] - joints[b][1], joints[a][2] - joints[b][2]); };
+    out.parts = 0;
+    for (float space = longest * .03f;; space *= 1.25f) {  // no more joints than fit
+        bool fits = true;
+        n = 0;
+        for (int i = 0; i < count && fits; ++i) {
+            bool close = false;
+            for (int k = 0; k < n && !close; ++k) close = apart(i, node[k]) < space;
+            if (close) continue;
+            if (n == kMost) fits = false;
+            else node[n++] = i;
+        }
+        if (fits) break;
+        if (!(space < 100)) return;
+    }
+    if (n < 2) return;
+    int parent[kMost], sequence[kMost];
+    float gap[kMost], path[kMost][kMost] = {};
+    bool in[kMost] = {true};
+    sequence[0] = 0, parent[0] = 0;
+    for (int i = 1; i < n; ++i) gap[i] = apart(node[0], node[i]), parent[i] = 0;
+    for (int step = 1; step < n; ++step) {
+        int next = -1;
+        for (int i = 1; i < n; ++i)
+            if (!in[i] && (next < 0 || gap[i] < gap[next])) next = i;
+        for (int k = 0; k < step; ++k) path[next][sequence[k]] = path[sequence[k]][next] = path[parent[next]][sequence[k]] + gap[next];
+        in[next] = true, sequence[step] = next;
+        for (int i = 1; i < n; ++i)
+            if (const float d = in[i] ? 1e9f : apart(node[next], node[i]); d < gap[i] && !in[i]) gap[i] = d, parent[i] = next;
+    }
+    float radius[kMost];
+    for (int i = 0; i < n; ++i) {
+        // How far the farthest tip is, and the farthest another way: at a limb's end that is no way at all.
+        int far = i;
+        for (int k = 0; k < n; ++k)
+            if (path[i][k] > path[i][far]) far = k;
+        float other = 0;
+        for (int k = 0; k < n; ++k)
+            if (path[k][far] >= path[k][i] + path[i][far] - 1e-4f) other = std::fmax(other, path[i][k]);
+        radius[i] = std::fmin(longest * .02f + .015f + other * .15f, std::fmax(width * .5f, .02f));
+    }
+    for (int k = 1; k < n; ++k) {
+        const int ends[2] = {sequence[k], parent[sequence[k]]};
+        for (int e = 0; e < 2; ++e) {
+            std::memcpy(out.ends[out.parts * 2 + e], joints[node[ends[e]]], 12);
+            out.ends[out.parts * 2 + e][3] = radius[ends[e]];
+        }
+        ++out.parts;
+    }
+}
+
+// A body lies differently from its model, which stands: its shape and box come from its bones instead, the box turned the way it is tightest.
+void Senses::fit(const Entity& e, Target& t) {
+    t.fitted = false;
+    const uint64_t ped = e.at;
+    bool ok = true;
+    const uint64_t skeleton = win64(kSkeleton.rva, &ped, 1, ok);
+    uint64_t data = 0, model = 0;
+    int32_t n = 0;
+    float lo[3], hi[3];
+    if (!ok || !skeleton || !h_.read(uintptr_t(skeleton) + kBoneData, &data, 8) || !data || !h_.read(uintptr_t(skeleton) + kBoneCount, &n, 4) ||
+        n < 4 || n > kMaxBones || !h_.read(e.at + kModel, &model, 8) || !model || !h_.read(uintptr_t(model) + kModelMin, lo, sizeof lo) ||
+        !h_.read(uintptr_t(model) + kModelMax, hi, sizeof hi))
+        return;
+    static float raw[kMaxBones][kBoneStride / 4];
+    if (!h_.read(uintptr_t(data) + kBonesAt + size_t(n) * kBoneStride, raw, size_t(n) * kBoneStride)) return;
+    Vec bone[kMaxBones];
+    for (int i = 0; i < n; ++i) {
+        const float* at = raw[i] + kBonePlace / 4;
+        bone[i] = {at[0], at[1], at[2]};
+        if (!(dist(at[0], at[1], at[2]) < 12)) return;
+    }
+    // Some skeletons have helper bones away from the body: only the largest group of neighbours counts.
+    const float longest = std::fmax(hi[0] - lo[0], std::fmax(hi[1] - lo[1], hi[2] - lo[2])), link = longest * .2f;
+    int16_t order[kMaxBones], from = 0, most = 0;
+    bool taken[kMaxBones] = {};
+    int filled = 0;
+    for (int i = 0; i < n; ++i) {
+        if (taken[i]) continue;
+        const int start = filled;
+        taken[i] = true, order[filled++] = int16_t(i);
+        for (int k = start; k < filled; ++k)
+            for (int j = 0; j < n; ++j) {
+                const Vec &a = bone[order[k]], &b = bone[j];
+                if (!taken[j] && dist(a.x - b.x, a.y - b.y, a.z - b.z) < link) taken[j] = true, order[filled++] = int16_t(j);
+            }
+        if (filled - start > most) from = int16_t(start), most = int16_t(filled - start);
+    }
+    static float joints[kMaxBones][3];
+    for (int i = 0; i < most; ++i) {
+        const Vec& b = bone[order[from + i]];
+        joints[i][0] = b.x, joints[i][1] = b.y, joints[i][2] = b.z;
+    }
+    Body::shape(joints, most, hi[0] - lo[0], longest, t.body);
+    if (!t.body.parts) return;
+    float least = 1e9f;
+    for (int turn = 0; turn < 18; ++turn) {
+        const float c = std::cos(float(turn) * .0872665f), s = std::sin(float(turn) * .0872665f);
+        float a[3] = {1e9f, 1e9f, 1e9f}, z[3] = {-1e9f, -1e9f, -1e9f};
+        for (int i = 0; i < t.body.parts * 2; ++i) {
+            const float* b = t.body.ends[i];
+            const float at[3] = {b[0] * c + b[1] * s, b[1] * c - b[0] * s, b[2]};
+            for (int k = 0; k < 3; ++k) a[k] = std::fmin(a[k], at[k] - b[3]), z[k] = std::fmax(z[k], at[k] + b[3]);
+        }
+        const float area = (z[0] - a[0]) * (z[1] - a[1]);
+        if (area >= least) continue;
+        least = area;
+        t.turn[0] = c, t.turn[1] = s;
+        std::memcpy(t.lo, a, sizeof a), std::memcpy(t.hi, z, sizeof z);
+    }
+    for (int i = 0; i < t.body.parts * 2; ++i) {
+        float* b = t.body.ends[i];
+        const float x = b[0], y = b[1];
+        b[0] = x * t.turn[0] + y * t.turn[1], b[1] = y * t.turn[0] - x * t.turn[1];
+    }
+    t.fitted = true;
 }
 
 void Senses::scan(double) {
@@ -484,6 +640,8 @@ void Senses::scan(double) {
         }
     }
 
+    const int dead = carcasses(range);
+
     for (int i = 0; i < count_;) {  // gone, taken or out of range
         if (targets_[i].seen) { ++i; continue; }
         outline(targets_[i], false);
@@ -502,12 +660,18 @@ void Senses::scan(double) {
         loggedFirst_ = loggedFirst_ || count_;
         int by[kKinds] = {};
         for (int i = 0; i < count_; ++i) ++by[targets_[i].kind];
-        say("Leonida Senses: showing %d (usable %d, cash %d, drugs %d, valuables %d, weapons %d) of %d objects, %d on Focus's list",
-            count_, by[kUsable], by[kCash], by[kDrugs], by[kValuables], by[kWeapons], objects, listed);
+        say("Leonida Senses: showing %d (usable %d, cash %d, drugs %d, valuables %d, weapons %d, carcasses %d) of %d objects, %d on Focus's list, %d carcasses",
+            count_, by[kUsable], by[kCash], by[kDrugs], by[kValuables], by[kWeapons], by[kCarcasses], objects, listed, dead);
     }
 }
 
 // ---- markers and minimap dots: loot only
+
+int Senses::bodies(Body* out, int cap) const {
+    const int n = bodyCount_ < cap ? bodyCount_ : cap;
+    std::memcpy(out, bodies_, size_t(n) * sizeof(Body));
+    return n;
+}
 
 int Senses::marks(Mark* out, int cap) const {
     const int n = markCount_ < cap ? markCount_ : cap;
@@ -552,6 +716,25 @@ void Senses::mark() {
         if (boxes && h_.read(e.at + kModel, &model, 8) && model && h_.read(e.at + kMatrix, m, sizeof m) &&
             h_.read(uintptr_t(model) + kModelMin, b.lo, sizeof b.lo) && h_.read(uintptr_t(model) + kModelMax, b.hi, sizeof b.hi)) {
             bool ok = true;
+            if (t.fitted) {
+                std::memcpy(b.lo, t.lo, sizeof b.lo), std::memcpy(b.hi, t.hi, sizeof b.hi);
+                for (int j = 0; j < 3; ++j) {
+                    const float x = m[0][j], y = m[1][j];
+                    m[0][j] = x * t.turn[0] + y * t.turn[1], m[1][j] = y * t.turn[0] - x * t.turn[1];
+                }
+            }
+            b.body = -1;
+            if (t.fitted && t.kind == kCarcasses && bodyCount_ < kMaxBodies) b.body = bodyCount_, bodies_[bodyCount_] = t.body;
+            if (t.kind == kCarcasses)  // animals come in sizes: how much wider and taller than the model is beside the axes
+                for (int k = 0; k < 3; ++k) {
+                    const float size = 1 + m[k == 2 ? 2 : 1][3];
+                    if (!(size > .1f && size < 5)) continue;
+                    b.lo[k] *= size, b.hi[k] *= size;
+                    for (int i = 0; b.body >= 0 && i < t.body.parts * 2; ++i) {
+                        bodies_[b.body].ends[i][k] *= size;
+                        if (k == 2) bodies_[b.body].ends[i][3] *= size;
+                    }
+                }
             for (int k = 0; k < 3; ++k) {
                 ok = ok && b.hi[k] > b.lo[k] && b.hi[k] - b.lo[k] < 12;
                 std::memcpy(b.axes[k], m[k], sizeof b.axes[k]);
@@ -568,13 +751,13 @@ void Senses::mark() {
                 const float part = k == along ? .25f : .75f, most = k == along ? .2f : .12f;
                 b.grow[k] = t.kind != kWeapons || k == thin || thin == along ? 0 : size[k] * part < most ? size[k] * part : most;
             }
-            if (ok) stand(t, b), ++markCount_;
+            if (ok) stand(t, b), ++markCount_, bodyCount_ += b.body >= 0;
         }
         if (!set.markers || t.kind == kUsable || markCount_ == kMaxMarks) continue;
         Mark& d = marks_[markCount_++];
         d = {};
         d.at[0] = e.pos.x, d.at[1] = e.pos.y, d.at[2] = e.pos.z + .25f;
-        d.alpha = 1 - .6f * t.dist, d.kind = t.kind, d.dot = true;
+        d.alpha = 1 - .6f * t.dist, d.kind = t.kind, d.dot = true, d.body = -1;
     }
 }
 

@@ -4,14 +4,15 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(binding = 0, rgba16f) uniform image2D scene;
 layout(binding = 1) uniform texture2D depths;
+layout(binding = 2, std430) readonly buffer Bodies { vec4 ends[]; };  // two for each part of a body: where it ends, its radius there
 layout(push_constant) uniform Push {
     vec4 local[3];   // (ndc.x * d, ndc.y * d, d, 1) to the thing's own axes; d: metres along the view
     vec4 lo, hi;     // its box; lo.w: near plane, hi.w: line width in pixels (or a dot's radius)
     vec4 colour;     // rgb, strength
     ivec2 corner;    // first pixel of the area
-    uint flags;      // 1: outline, 2: tint, 4: a dot at lo.xy instead, 8: a band of light at phase; from bit 8 the way up, packed
+    uint flags;      // 1: outline, 2: tint, 4: a dot at lo.xy instead, 8: a band of light at phase, 16: a body, not a box; from bit 8 the way up, packed
     float phase;     // where along the box, corner to corner: 0 to 1
-    vec4 grow;       // how far its parts may stick out of the box, along each axis; w: how far up the ground ends
+    vec4 grow;       // how far its parts may stick out of the box, along each axis; w: how far up the ground ends; of a body: its first end, its parts
 } p;
 
 ivec2 size;
@@ -51,6 +52,29 @@ float white() {
     return clamp(exp2(sum / 64) * 6, 1e-3, 3e4);
 }
 
+// A body is drawn where it is, not where its pixels are: whatever it lies in would be taken for a part of it. How far this
+// pixel is from its edge, in pixels, less than 0 inside; and how far along the view it is there.
+float body(ivec2 at, out float away) {
+    const vec2 ndc = (vec2(at) + .5) / vec2(size) * vec2(2, -2) + vec2(-1, 1);
+    const vec4 v = vec4(ndc, 1, 0);
+    const vec3 ray = vec3(dot(p.local[0], v), dot(p.local[1], v), dot(p.local[2], v)), eye = vec3(p.local[0].w, p.local[1].w, p.local[2].w);
+    const float pixel = 2 * length(vec3(p.local[0].y, p.local[1].y, p.local[2].y)) / size.y;  // in metres, a metre away
+    float least = 1e9;
+    away = 1e9;
+    const int first = int(p.grow.x), last = first + int(p.grow.y) * 2;
+    for (int i = first; i < last; i += 2) {
+        const vec3 from = eye - ends[i].xyz, along = ends[i + 1].xyz - ends[i].xyz;
+        const float a = dot(ray, ray), b = dot(ray, along), c = dot(ray, from), e = max(dot(along, along), 1e-8), f = dot(along, from);
+        const float part = clamp((a * f - b * c) / max(a * e - b * b, 1e-8), 0, 1), d = (b * part - c) / a;  // where the two come closest
+        if (d < p.lo.w * 2) continue;
+        const float off = (length(from + ray * d - along * part) - mix(ends[i].w, ends[i + 1].w, part)) / (d * pixel);
+        if (off < least) away = d, own = (ends[i].xyz + along * part - p.lo.xyz) / (p.hi.xyz - p.lo.xyz);
+        const float soft = .06 / (d * pixel), h = max(soft - abs(off - least), 0) / soft;  // parts flow into each other
+        least = min(least, off) - h * h * soft * .25;
+    }
+    return least;
+}
+
 void main() {
     size = imageSize(scene);
     const ivec2 at = p.corner + ivec2(gl_GlobalInvocationID.xy);
@@ -63,6 +87,17 @@ void main() {
         const float core = clamp(p.hi.w + .5 - r, 0, 1);
         c *= core;
         a = max(a, core);
+    } else if ((p.flags & 16) != 0) {
+        float away;
+        const float off = body(at, away);
+        if (off > p.hi.w + .5 || metres(at) < away - .5) return;  // well before it stands something else; grass around it doesn't hide it
+        const float within = clamp(.5 - off, 0, 1);
+        if ((p.flags & 2) != 0) a = .3 * within;
+        if ((p.flags & 8) != 0) {
+            const float band = (dot(own, vec3(1. / 3)) - p.phase) / .13;
+            a = max(a, exp(-band * band) * .8 * within);
+        }
+        if ((p.flags & 1) != 0) a = max(a, (1 - within) * clamp(p.hi.w + .5 - off, 0, 1));
     } else {
         const float d = metres(at);
         if (inside(at, d)) {

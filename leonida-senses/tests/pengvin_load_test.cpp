@@ -91,7 +91,7 @@ int main(int argc, char** argv) {
     host.memory.read = [](uintptr_t, uint8_t* out, size_t n) { ++reads; std::memset(out, 0xCC, n); return true; };
     host.memory.write = [](uintptr_t, const uint8_t*, size_t) { assert(!"no writes on unknown code"); return false; };
     host.memory.call_win64 = [](uintptr_t, const uint64_t*, size_t, uint64_t*, uint32_t*) { assert(!"no title calls on unknown code"); return false; };
-    assert(entry(&host, &cb) && cb.tick && !cb.overlay && scene && bools == 17 && ints == 5 && choices == 4 && actions == 1);
+    assert(entry(&host, &cb) && cb.tick && !cb.overlay && scene && bools == 18 && ints == 5 && choices == 4 && actions == 1);
     for (int f = 0; f < 90; ++f) cb.tick(cb.user, uint32_t(f), 1.0 / 30, f > 10);
     assert(reads == 1);
     pengvin_pre_upscale_frame_t f{};

@@ -21,8 +21,12 @@ struct Thing {
     float phase;              // kSweep: where the band is, 0 to 1 from corner to corner
     float grow[3];            // how far parts may stick out of the box along each axis; 0 for its thickness
     float up[3], floor;       // the way up along its axes, and how far up the ground ends; no ground if up is 0
+    const float (*body)[4];   // kBody: two ends for each of its parts, along its axes, and its radius there; all within its box
+    int parts;
 };
-enum : uint32_t { kOutline = 1, kTint = 2, kDot = 4, kSweep = 8 };  // kDot: a dot at the origin, seen through everything
+enum : uint32_t { kOutline = 1, kTint = 2, kDot = 4, kSweep = 8, kBody = 16 };  // kDot: a dot at the origin, seen through everything
+
+constexpr int kMostParts = 1280;  // of all bodies in a frame
 
 // In a pre-upscale hook. WIDTH: pixels at 1440 lines. False: this device or these images can't be used.
 bool draw(const pengvin_pre_upscale_frame_t& frame, const View& view, const Thing* things, int count, float width);

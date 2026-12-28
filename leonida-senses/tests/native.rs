@@ -28,6 +28,7 @@ fn outlines_on_the_gpu() {
     compile_and_run("sweep_test", &["tests/outline_test.cpp", "src/outline_gpu.cpp"], &["-lvulkan"], &["/dev/null".into(), "sweep".into()]);
     compile_and_run("gun_test", &["tests/outline_test.cpp", "src/outline_gpu.cpp"], &["-lvulkan"], &["/dev/null".into(), "gun".into()]);
     compile_and_run("bag_test", &["tests/outline_test.cpp", "src/outline_gpu.cpp"], &["-lvulkan"], &["/dev/null".into(), "bag".into()]);
+    compile_and_run("body_test", &["tests/outline_test.cpp", "src/outline_gpu.cpp"], &["-lvulkan"], &["/dev/null".into(), "body".into()]);
 }
 
 #[test]

@@ -27,6 +27,8 @@ struct Shared {
     int count = 0;
     double at = 0;
     senses::Mark list[senses::Senses::kMaxMarks];
+    senses::Body bodies[senses::Senses::kMaxBodies];
+    int bodyCount = 0;
     // The settings it draws by, as they were then.
     uint32_t style = 0, lineColour = 0;
     bool sweepByKind = false;
@@ -174,7 +176,11 @@ void onTick(uintptr_t, uint32_t, double dt, bool ready) noexcept {
     g_mod->tick(g_now, ready, chord, key);
     static senses::Mark list[senses::Senses::kMaxMarks];
     const int n = g_mod->marks(list, senses::Senses::kMaxMarks);
+    static senses::Body bodies[senses::Senses::kMaxBodies];
+    const int bodyCount = g_mod->bodies(bodies, senses::Senses::kMaxBodies);
     Lock lock;
+    std::memcpy(g_shared.bodies, bodies, size_t(bodyCount) * sizeof *bodies);
+    g_shared.bodyCount = bodyCount;
     std::memcpy(g_shared.list, list, size_t(n) * sizeof *list);
     g_shared.count = n;
     g_shared.at = wallClock();
@@ -207,6 +213,7 @@ bool readView(outline::View& v) {
 void onScene(uintptr_t, const pengvin_pre_upscale_frame_t* f) noexcept {
     if (!f || f->size < sizeof *f || g_refused) return;
     static senses::Mark list[senses::Senses::kMaxMarks];
+    static senses::Body bodies[senses::Senses::kMaxBodies];
     static outline::Thing things[senses::Senses::kMaxMarks * 2];  // a sweep and an outline each
     int n = 0, brightness, thickness;
     uint32_t style, line;
@@ -217,12 +224,13 @@ void onScene(uintptr_t, const pengvin_pre_upscale_frame_t* f) noexcept {
         g_drawn = now;
         if (now - g_shared.at < .15) n = g_shared.count;  // paused or loading: nothing new, so nothing shown
         std::memcpy(list, g_shared.list, size_t(n) * sizeof *list);
+        std::memcpy(bodies, g_shared.bodies, size_t(g_shared.bodyCount) * sizeof *bodies);
         style = g_shared.style, line = g_shared.lineColour, byKind = g_shared.sweepByKind;
         brightness = g_shared.brightness, thickness = g_shared.thickness;
     }
     outline::View view;
     if (!n || !readView(view)) return;
-    static constexpr float kColour[senses::kKinds][3] = {{1, 1, 1}, {.2f, .9f, .3f}, {.55f, .25f, 1}, {1, .65f, .15f}, {1, .15f, .1f}};
+    static constexpr float kColour[senses::kKinds][3] = {{1, 1, 1}, {.2f, .9f, .3f}, {.55f, .25f, 1}, {1, .65f, .15f}, {1, .15f, .1f}, {.2f, .65f, 1}};
     const uint32_t flags = style == senses::kTint ? uint32_t(outline::kTint) : style == senses::kOutlineTint ? outline::kOutline | outline::kTint : uint32_t(outline::kOutline);
     const bool sweeps = byKind && (style == senses::kSweep || style == senses::kSweepOutline);
     const float phase = float(std::fmod(wallClock(), 2.2) / 2.2 * 1.8 - .3);  // across in 1.2 s, then a pause
@@ -240,12 +248,15 @@ void onScene(uintptr_t, const pengvin_pre_upscale_frame_t* f) noexcept {
         std::memcpy(t.colour, m.dot || line > 4 ? kColour[m.kind] : kPalette[line], sizeof t.colour);
         t.strength = m.alpha;
         t.flags = m.dot ? uint32_t(outline::kDot) : flags;
+        t.body = nullptr, t.parts = 0;
+        const bool shaped = !m.dot && m.body >= 0;
+        if (shaped) t.flags |= outline::kBody, t.body = bodies[m.body].ends, t.parts = bodies[m.body].parts;
         if (!sweeps || m.dot) continue;
         outline::Thing& s = style == senses::kSweep ? t : things[count++];
         s = t;
         std::memcpy(s.colour, kColour[m.kind], sizeof s.colour);
         s.strength = m.alpha * float(brightness) / 100;
-        s.flags = outline::kSweep;
+        s.flags = outline::kSweep | (shaped ? uint32_t(outline::kBody) : 0);
         s.phase = phase;
     }
     const bool ok = outline::draw(*f, view, things, count, float(thickness));
@@ -309,7 +320,7 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     addChoice("style", "Highlight style", "Outlines and tints follow the thing's shape, and are hidden by what is in front of it. They need an upscaler on; without one you get the light sweep.", kStyleNames, s.style);
     addChoice("line_colour", "Outline colour", "For outlines and tints.", kLineNames, g_lineColour);
     addInt("thickness", "Outline thickness", "", 1, 6, 1, g_thickness);
-    addChoice("sweep_colour", "Sweep colour", "For the light sweep. By kind: cash green, drugs purple, valuables orange, weapons red, the rest white. It needs an upscaler on; without one it is gold.", kSweepNames, g_sweepColour);
+    addChoice("sweep_colour", "Sweep colour", "For the light sweep. By kind: cash green, drugs purple, valuables orange, weapons red, animal carcasses blue, the rest white. It needs an upscaler on; without one it is gold.", kSweepNames, g_sweepColour);
     addInt("brightness", "Sweep brightness", "In percent.", 10, 100, 10, s.brightness);
     addInt("range", "Loot range", "How far loot is shown, in metres. Doors and usable things show within 12 m at most.", 5, 50, 5, s.range);
     addBool("usable", "Show doors and usable things", "Doors, cash machines and the like.", s.show[senses::kUsable]);
@@ -317,11 +328,12 @@ extern "C" bool mod_entry(const pengvin_host_api_t* host, pengvin_mod_callbacks_
     addBool("drugs", "Show drugs", "Purple.", s.show[senses::kDrugs]);
     addBool("valuables", "Show valuables", "Jewellery, collectibles and the like.", s.show[senses::kValuables]);
     addBool("weapons", "Show weapons", "Weapons lying around, in red. Never the ones people hold.", s.show[senses::kWeapons]);
+    addBool("carcasses", "Show animal carcasses", "Dead animals you can sell, in blue. Not the ones you carry or have in a vehicle.", s.show[senses::kCarcasses]);
     addBool("dots", "Loot on the minimap", "A blip on the minimap for each piece of loot in range.", s.dots);
-    static constexpr const char* kBlipNames[] = {"By kind", "Green", "Pink", "Yellow", "Red"};
+    static constexpr const char* kBlipNames[] = {"By kind", "Green", "Pink", "Yellow", "Red", "Blue"};
     static_assert(sizeof kBlipNames / sizeof *kBlipNames == senses::kKinds);
     addInt("blip_size", "Blip size", "In percent.", 20, 200, 10, s.blipSize);
-    addChoice("blip_colour", "Blip colour", "By kind: cash green, drugs pink, valuables yellow, weapons red.", kBlipNames, s.blipColour);
+    addChoice("blip_colour", "Blip colour", "By kind: cash green, drugs pink, valuables yellow, weapons red, carcasses blue.", kBlipNames, s.blipColour);
     addInt("blip_most", "Most blips at once", "The nearest ones are shown.", 1, 40, 1, s.blipMost);
     addBool("markers", "Loot markers", "A small dot on screen over each piece of loot, also through walls.", s.markers);
     addBool("full_speed", "Focus at full speed", "No slow motion in Focus outside fights. Fights keep it.", s.fullSpeed);

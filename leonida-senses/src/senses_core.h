@@ -20,7 +20,7 @@ struct Host {
     uint64_t* keepFocus = nullptr;  // set while a request to end exploring Focus must be refused: the player is sprinting
 };
 
-enum Kind : uint8_t { kUsable, kCash, kDrugs, kValuables, kWeapons, kKinds };
+enum Kind : uint8_t { kUsable, kCash, kDrugs, kValuables, kWeapons, kCarcasses, kKinds };
 
 enum Style : uint32_t { kSweep, kOutline, kTint, kOutlineTint, kSweepOutline, kStyles };
 
@@ -31,7 +31,7 @@ struct Settings {
     bool outlines = true, markers = false, dots = false;  // markers: dots in the world; dots: minimap blips
     int blipSize = 60, blipMost = 10;  // percent; how many at once, nearest first
     uint32_t blipColour = 0;           // 0: by kind, else one of the kinds' colours
-    bool show[kKinds] = {true, true, true, true, true};
+    bool show[kKinds] = {true, true, true, true, true, true};
     int range = 50;       // metres
     int brightness = 60;  // percent
     bool fullSpeed = true, slowDriving = true, slowAiming = true, focusMusic = true, slowMusic = true, noLimit = true, hold = true, sprint = true, noTint = true;
@@ -41,7 +41,17 @@ struct Settings {
 // Something to draw into the scene: its axes and origin in the world, its box along them. For a DOT only at counts.
 // GROW: how far parts may stick out of it, as a gun's magazine, barrel and stock do; 0 along its thickness.
 // UP, FLOOR: along its own axes, the way up from the ground and how far up it ends; what is below is not the thing.
-struct Mark { float axes[3][3], at[3], lo[3], hi[3], grow[3], up[3], floor, alpha; Kind kind; bool dot; };
+// BODY: which of the bodies it is, drawn by its shape instead of its box; -1: none.
+struct Mark { float axes[3][3], at[3], lo[3], hi[3], grow[3], up[3], floor, alpha; Kind kind; bool dot; int body; };
+
+// The shape of an animal: rods between its joints, along the axes of its mark. Two ends each: x, y, z, radius.
+struct Body {
+    static constexpr int kMostParts = 40;
+    float ends[kMostParts * 2][4];
+    int parts;
+    // From joints lying anywhere; WIDTH and LONGEST: its model's.
+    static void shape(const float (*joints)[3], int count, float width, float longest, Body& out);
+};
 
 class Senses {
 public:
@@ -55,13 +65,14 @@ public:
     // Every script frame. CHORD: L3 + R3 are both down. KEY: the mod's own hold button is down.
     void tick(double now, bool ready, bool chord, bool key);
     int marks(Mark* out, int cap) const;  // the last tick's
+    int bodies(Body* out, int cap) const;
     bool scene = false;  // the front end can draw them into the scene; if not, there is only the sweep
 
     bool sprintButton = false;  // down now, or moving: about to
     bool aimButton = false;     // the left trigger or the right mouse button is down
     bool focusButton = false;   // any of the title's own Focus buttons is down
 
-    static constexpr int kMaxTargets = 48, kMaxObjects = 512, kMaxMarks = 64;
+    static constexpr int kMaxTargets = 48, kMaxObjects = 512, kMaxMarks = 64, kMaxBodies = 16, kMaxBones = 256;
     static constexpr double kPoll = 0.25, kScan = 0.2, kCombatGrace = 3.0, kAfterFocus = 0.6;
     static constexpr double kHoldTime = 0.35;  // a shorter press is a tap: Focus stays on, as in the game
     static constexpr float kUsableRange = 12.f;
@@ -71,7 +82,8 @@ private:
     struct Vec { float x, y, z; };
     struct Entity { uintptr_t at = 0; uint32_t id = 0; uint8_t type = 0; Vec pos{}; };
     struct Target { uint32_t id = 0; Kind kind = kUsable; Vec pos{}; float dist = 0; bool shown = false, seen = false; int dot = 0;
-                    Vec stood{}, up{0, 0, 1}; float ground = 0; bool asked = false, onGround = false; };  // where it was when the ground was looked for
+                    Vec stood{}, up{0, 0, 1}; float ground = 0; bool asked = false, onGround = false;  // where it was when the ground was looked for
+                    bool fitted = false; float turn[2] = {1, 0}, lo[3] = {}, hi[3] = {}; Body body{}; };  // a body's box: turned about its own up axis (cos, sin)
 
     bool verify();
     uint64_t win64(uintptr_t rva, const uint64_t* args, size_t argc, bool& ok);
@@ -88,7 +100,9 @@ private:
     alignas(8) uint64_t fade_ = 0;  // hush(): the fading mix, when it was started here; the title clears it if it ends
     bool loggedMusic_ = false;
     void scan(double now);
-    void offer(const Entity& e, Kind kind, float range);
+    Target* offer(const Entity& e, Kind kind, float range);
+    int carcasses(float range);
+    void fit(const Entity& e, Target& t);
     void outline(Target& t, bool on);
     void drawing(bool on);
     void mark();
@@ -115,7 +129,8 @@ private:
     Target targets_[kMaxTargets];
     int count_ = 0;
     Mark marks_[kMaxMarks];
-    int markCount_ = 0;
+    int markCount_ = 0, bodyCount_ = 0;
+    Body bodies_[kMaxBodies];
     int blipSize_ = 0;
     uint32_t blipColour_ = 0;  // what the blips now on the map were made with
     unsigned scans_ = 0, faults_ = 0;

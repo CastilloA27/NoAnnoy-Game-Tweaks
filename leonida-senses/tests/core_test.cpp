@@ -45,6 +45,9 @@ struct World {
     int grounds = 0;
     float ground = 1.95f;
     std::map<uint32_t, uint64_t> parents;  // entity id -> parent
+    std::set<uint64_t> dead;
+    std::map<uint64_t, uint32_t> quality;  // animal -> record; 0x11 can be sold, 0x12 can't
+    std::map<uint64_t, uint64_t> skeleton;
     std::set<int> blips;
     std::set<uint64_t> glow;
     int nextBlip = 1, submits = 0, on = 0, off = 0;
@@ -135,6 +138,10 @@ bool win64(uintptr_t f, const uint64_t* a, size_t n, uint64_t* rax) {
         case 0x526E340: *rax = *reinterpret_cast<uint64_t*>(a[0]) == w.ped ? addr(peds[0]) : 0; break;
         case 0x1248370: assert(a[0] == addr(peds[0])); *rax = addr(comp); break;
         case 0x4DE6230: { auto i = w.parents.find(uint32_t(a[0])); if (i != w.parents.end()) *rax = i->second; break; }
+        case 0x437550: assert(n == 1); *rax = 0xAB00u | uint64_t(w.dead.count(a[0])); break;
+        case 0x2145500: { assert(n == 1 && w.dead.count(a[0])); auto i = w.quality.find(a[0]); if (i != w.quality.end()) *rax = i->second; break; }
+        case 0x4514930: assert(n == 2 && a[0] == 0xFD7CB6DFu && a[1]); *rax = 0xAB00u | uint64_t(a[1] == 0x11); break;
+        case 0x4E258A0: { assert(n == 1); auto i = w.skeleton.find(a[0]); if (i != w.skeleton.end()) *rax = i->second; break; }
         default: assert(!"unexpected title call");
     }
     return true;
@@ -176,6 +183,10 @@ void setup() {
     head(0x1248370, {0x48, 0x85, 0xC9, 0x74, 0x0B, 0x8B, 0x89, 0x9C, 0x00, 0x00, 0x00, 0xE9});
     head(0x4DE6230, {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x17, 0x00, 0x00, 0x00, 0x48, 0x85, 0xC0});
     head(0xC4AB10, {0x56, 0x57, 0x48, 0x83, 0xEC, 0x38, 0xC5, 0xF8, 0x29, 0x74, 0x24, 0x20});
+    head(0x437550, {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x40, 0xB6, 0x01, 0x48, 0x85});
+    head(0x2145500, {0x56, 0x48, 0x83, 0xEC, 0x20, 0x31, 0xF6, 0x48, 0x85, 0xC9, 0x74, 0x22});
+    head(0x4514930, {0x56, 0x48, 0x83, 0xEC, 0x20, 0x89, 0xCE, 0x89, 0xD1, 0xE8, 0xF2, 0xEA});
+    head(0x4E258A0, {0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE, 0xE8, 0x43, 0x00, 0x00});
     pools[4] = {addr(objects), kStride, kCap, {}, addr(objectFlags), 1};
     pools[3] = {addr(peds), kStride, 4, {}, addr(pedFlags), 1};
     pools[2] = {addr(cars), kStride, 4, {}, addr(carFlags), 1};
@@ -288,6 +299,94 @@ int main() {
         run(m, 1); assert(w.glow.count(addr(gun)) && w.blips.size() == 1);
         m.set.show[kUsable] = false; run(m, 1); assert(w.glow.size() == 1);
         m.set.show[kWeapons] = false; m.set.show[kUsable] = true; run(m, 1); assert(w.glow.empty());
+    }
+    {   // the shape of an animal with far more joints than it can have parts: legs thinner than the back
+        static float joints[200][3];
+        for (int i = 0; i < 80; ++i) joints[i][0] = float(i) * .0125f, joints[i][1] = 0, joints[i][2] = 0;           // the back, 1 m
+        for (int i = 0; i < 120; ++i) joints[80 + i][0] = i < 60 ? .25f : .75f, joints[80 + i][1] = 0, joints[80 + i][2] = -.01f * float(i % 60);  // two legs
+        senses::Body b;
+        senses::Body::shape(joints, 200, .3f, 1, b);
+        assert(b.parts > 20 && b.parts <= senses::Body::kMostParts);
+        for (int i = 0; i < b.parts * 2; ++i) {
+            const float* e = b.ends[i];
+            if (e[2] < -.45f) assert(e[3] < .07f);
+            if (e[2] == 0 && std::fabs(e[0] - .5f) < .05f) assert(e[3] > .09f);
+        }
+        senses::Body::shape(joints, 1, .3f, 1, b); assert(!b.parts);
+        for (auto& j : joints) j[0] = j[1] = j[2] = 0;
+        senses::Body::shape(joints, 200, .3f, 1, b); assert(!b.parts);  // all in one place
+    }
+    {   // carcasses: only dead animals that can be sold, not carried or in a vehicle, in a box around the bones as they lie
+        reset();
+        Senses m(real()); plain(m);
+        m.scene = true, m.set.markers = false, m.set.style = kOutline;
+        uint8_t* deer = peds[2]; uint8_t* other = peds[3];
+        const uint32_t id = makeId(3, 2, 1);
+        place(deer, 3, id, X + 4, Y, Z), place(other, 3, makeId(3, 3, 1), X + 5, Y, Z);
+        pedFlags[2] = pedFlags[3] = 1u << 17 | 1;
+        alignas(16) static uint8_t model[0x100], skeleton[0x200];
+        const float lo[3] = {-.05f, -.9f, -.6f}, hi[3] = {.05f, 1.f, .4f};
+        std::memcpy(model + 0x30, lo, sizeof lo), std::memcpy(model + 0x40, hi, sizeof hi);
+        for (int k = 0; k < 3; ++k) at<float>(deer, 0x40 + 20 * size_t(k)) = at<float>(other, 0x40 + 20 * size_t(k)) = 1;
+        at<uint64_t>(deer, 0x20) = at<uint64_t>(other, 0x20) = addr(model);
+        // a line of bones at 30 degrees along the ground below its middle; two helper bones far above
+        constexpr int kBones = 13;
+        static float data[12 + 2 * kBones * 12];
+        for (float& f : data) f = 99;  // the stored ones must not be used
+        for (int i = 0; i < kBones; ++i) {
+            const float along = float(i) * .15f - .75f, c = std::cos(.5235988f), s = std::sin(.5235988f);
+            float* p = data + 12 + (kBones + i) * 12 + 4;
+            p[0] = along * c, p[1] = along * s, p[2] = -.5f;
+            if (i >= kBones - 2) p[0] = 0, p[1] = 0, p[2] = 1.8f + .1f * float(i - kBones);
+        }
+        at<uint64_t>(skeleton, 0) = addr(data), at<int32_t>(skeleton, 0x1D8) = kBones;
+        w.skeleton[addr(deer)] = addr(skeleton);
+        w.quality[addr(deer)] = 0x11, w.quality[addr(other)] = 0x12;
+        static Mark s[4];
+        run(m, 1); assert(m.marks(s, 4) == 0);  // alive
+        w.dead = {addr(deer), addr(other), addr(peds[1])};  // and an animal nobody buys, and a person
+        run(m, 1);
+        assert(m.marks(s, 4) == 1 && s[0].kind == kCarcasses && w.glow.empty());
+        const float half = std::sin(.5235988f), whole = std::cos(.5235988f), tip = .05f;
+        assert(std::fabs(s[0].axes[0][0] - whole) < .01f && std::fabs(s[0].axes[0][1] - half) < .01f && s[0].axes[2][2] == 1);
+        assert(std::fabs(s[0].axes[1][0] + half) < .01f && std::fabs(s[0].axes[1][1] - whole) < .01f);
+        assert(std::fabs(s[0].lo[0] + .75f + tip) < .01f && std::fabs(s[0].hi[0] - .75f - tip) < .01f);
+        // its shape: a rod along the bones, no thicker than its model, inside its box
+        static senses::Body bodies[2];
+        assert(m.bodies(bodies, 2) == 1 && s[0].body == 0 && bodies[0].parts == kBones - 3);
+        float thin = 9, thick = 0;
+        for (int i = 0; i < bodies[0].parts * 2; ++i) {
+            const float* e = bodies[0].ends[i];
+            assert(std::fabs(e[1]) < .001f && std::fabs(e[2] + .5f) < .001f);
+            for (int k = 0; k < 3; ++k) assert(e[k] - e[3] > s[0].lo[k] - .001f && e[k] + e[3] < s[0].hi[k] + .001f);
+            thin = std::fmin(thin, e[3]), thick = std::fmax(thick, e[3]);
+        }
+        assert(std::fabs(thin - tip) < .001f && std::fabs(thick - tip) < .001f);
+        // a small one, just over half its model's size; and a size that can't be
+        const senses::Mark full = s[0];
+        at<float>(deer, 0x4C) = .2f, at<float>(deer, 0x5C) = -.45f, at<float>(deer, 0x6C) = -.4f;
+        run(m, 1); assert(m.marks(s, 4) == 1);
+        for (int k = 0; k < 3; ++k) {
+            const float size = k == 2 ? .6f : .55f;
+            static senses::Body small[2];
+            assert(m.bodies(small, 2) == 1 && std::fabs(small[0].ends[3][k] - bodies[0].ends[3][k] * size) < .001f);
+            assert(std::fabs(s[0].lo[k] - full.lo[k] * size) < .001f && std::fabs(s[0].hi[k] - full.hi[k] * size) < .001f);
+        }
+        at<float>(deer, 0x5C) = at<float>(deer, 0x6C) = -1; run(m, 1); assert(m.marks(s, 4) == 1 && s[0].lo[0] == full.lo[0]);
+        at<float>(deer, 0x4C) = at<float>(deer, 0x5C) = at<float>(deer, 0x6C) = 0; run(m, 1);
+        m.scene = false; run(m, 1); assert(w.glow.count(addr(deer)) && w.glow.size() == 1); m.scene = true;
+        for (uint8_t* by : {cars[0], peds[0]}) {
+            w.parents[id] = addr(by); run(m, 1); assert(m.marks(s, 4) == 0 && w.glow.empty());
+            w.parents.clear(); run(m, 1); assert(m.marks(s, 4) == 1);
+        }
+        w.skeleton.clear(); run(m, 1); assert(m.marks(s, 4) == 1 && s[0].lo[1] == -.9f && s[0].axes[0][0] == 1 && s[0].body < 0);  // its model's box
+        w.skeleton[addr(deer)] = addr(skeleton);
+        at<int32_t>(skeleton, 0x1D8) = 5000; run(m, 1); assert(m.marks(s, 4) == 1 && s[0].lo[1] == -.9f);
+        at<int32_t>(skeleton, 0x1D8) = kBones;
+        m.set.show[kCarcasses] = false; run(m, 1); assert(m.marks(s, 4) == 0); m.set.show[kCarcasses] = true;
+        m.set.dots = true; run(m, 1); assert(w.blips.size() == 1);
+        pedFlags[2] = 0; run(m, 1); assert(m.marks(s, 4) == 0 && w.blips.empty());  // sold
+        pedFlags[3] = 0;
     }
     {   // outlines: the object's own box and axes for the front end to draw; the sweep only where it can't
         reset();
